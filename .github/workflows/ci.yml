@@ -133,3 +133,27 @@ jobs:
           done
           echo "::error::A versão ${GITHUB_SHA} não apareceu no health em 10 minutos."
           exit 1
+
+      # O worker (django-q2, `qcluster`) usa a mesma imagem e não roda migrations: só é
+      # atualizado depois que a API nova (que migrou o banco) respondeu no health.
+      - name: Dispara o deploy do worker no Easypanel
+        env:
+          WEBHOOK: ${{ secrets.EASYPANEL_WORKER_DEPLOY_WEBHOOK }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "::warning::Segredo EASYPANEL_WORKER_DEPLOY_WEBHOOK não configurado; worker não atualizado."
+            exit 0
+          fi
+          # --silent sem --show-error: nenhuma mensagem do curl (que poderia citar o host).
+          status=0
+          curl --fail --silent --output /dev/null \
+            --request POST \
+            --connect-timeout 10 --max-time 30 \
+            --retry 3 --retry-delay 5 --retry-all-errors \
+            "$WEBHOOK" || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Falha ao chamar o webhook do worker no Easypanel (curl saiu com $status)."
+            exit 1
+          fi
+          # O worker não tem health HTTP: só registra o disparo.
+          echo "Deploy do worker disparado para ${GITHUB_SHA}."

@@ -301,6 +301,7 @@ As sincronizações e a rotina diária rodam num **segundo serviço**, com a mes
 2. Em *Deploy* → **Command**, coloque `python manage.py qcluster`.
 3. Em *Environment*, copie as mesmas variáveis da API e acrescente `RODAR_MIGRATIONS=false` (quem migra é a API).
 4. Não precisa de domínio nem de porta. Deixe o Auto Deploy desligado, como na API.
+5. Copie o *Deployment Trigger* do worker para o segredo `EASYPANEL_WORKER_DEPLOY_WEBHOOK` do GitHub. O CD atualiza o worker sempre depois da API (veja [Deploy contínuo](#deploy-contínuo)).
 
 **Conexões com o banco** (Session pooler do Supabase), por padrão:
 
@@ -320,14 +321,16 @@ O deploy em produção é automático e **só acontece pela main com o CI verde*
 
 ```
 PR → CI (lint, test, docker) → merge na main → CI de novo na main → job deploy
-   → webhook do Easypanel → build do Dockerfile → espera o /api/health/ responder com o SHA novo
+   → webhook da API no Easypanel → build + migrate → espera o /api/health/ responder com o SHA novo
+   → webhook do worker no Easypanel (sempre depois da API, com o banco já migrado)
 ```
 
 - O job `deploy` fica no mesmo workflow (`.github/workflows/ci.yml`), com `needs: [lint, test, docker]` e `if` restrito a `push` na `main`. Em PR e em outras branches ele não roda.
 - Usa o environment `production` e `concurrency: deploy-production` (um deploy por vez; um push novo espera o atual terminar, sem cancelar).
 - Chama o *Deployment Trigger* do Easypanel (segredo `EASYPANEL_DEPLOY_WEBHOOK`) com `curl --fail`, timeout e retry. A URL nunca é impressa.
 - **Verificação:** o Easypanel passa `GIT_SHA` como build arg nos builds por Dockerfile; o `Dockerfile` grava esse valor em `ENV GIT_SHA`, e o `/api/health/` o devolve em `versao`. O job consulta `HEALTHCHECK_URL` (variável do repositório) a cada 15 s por até 10 minutos e só passa quando `status` é `ok` e `versao` é o SHA do commit que disparou o deploy. Se nesse meio tempo a main andou e já está no ar um commit mais novo que contém este, o job também passa.
-- O **Auto Deploy do Easypanel fica desligado**: quem dispara o deploy é o CI. Deploy manual pelo painel continua possível em emergência, mas o caminho normal é o merge na main.
+- **Worker:** só depois que o health confirmou a versão nova da API (ou seja, depois das migrations), o job chama o *Deployment Trigger* do serviço `worker` (segredo `EASYPANEL_WORKER_DEPLOY_WEBHOOK`), com o mesmo cuidado: `curl --fail`, timeout, retry e URL nunca impressa. O worker não tem health HTTP, então o job só registra que o deploy foi disparado. Sem o segredo, o passo é pulado com um aviso e o job não falha.
+- O **Auto Deploy do Easypanel fica desligado** nos dois serviços: quem dispara o deploy é o CI. Deploy manual pelo painel continua possível em emergência, mas o caminho normal é o merge na main.
 
 ---
 
