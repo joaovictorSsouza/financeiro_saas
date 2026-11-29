@@ -26,9 +26,12 @@ def _efeito(t: Transacao) -> int:
 
 
 @transaction.atomic
-def criar_transacao(usuario, **dados) -> Transacao:
+def criar_transacao(usuario, casar: bool = True, **dados) -> Transacao:
     """Informar a categoria na criação conta como escolha manual; sem categoria, aplica as
-    regras do usuário."""
+    regras do usuário.
+
+    `casar=False` pula o casamento com ocorrências (a importação do banco cria muitas de uma
+    vez e casa os meses afetados no fim)."""
     t = Transacao(usuario=usuario, **dados)
     if t.categoria_id is not None and "categoria_definida_manualmente" not in dados:
         t.categoria_definida_manualmente = True
@@ -36,7 +39,8 @@ def criar_transacao(usuario, **dados) -> Transacao:
         aplicar_regras(t, salvar=False)
     t.save()
     _ajustar_saldo(t.conta_id, _efeito(t))
-    _casar(t)
+    if casar:
+        _casar(t)
     return t
 
 
@@ -53,22 +57,29 @@ def _liberar_ocorrencia(t: Transacao) -> None:
 
 
 @transaction.atomic
-def atualizar_transacao(t: Transacao, **dados) -> Transacao:
-    """Mudar a categoria pela edição marca a categoria como manual."""
+def atualizar_transacao(
+    t: Transacao, pelo_usuario: bool = True, casar: bool = True, **dados
+) -> Transacao:
+    """Mudar a categoria ou `ignorada` pela edição marca o campo como escolha do usuário
+    (a sincronização com o banco não mexe mais nele). A sincronização chama com
+    `pelo_usuario=False`."""
     conta_anterior, efeito_anterior = t.conta_id, _efeito(t)
     categoria_anterior = t.categoria_id
     tipo_e_ignorada_anteriores = (t.tipo, t.ignorada)
     for campo, valor in dados.items():
         setattr(t, campo, valor)
-    if "categoria" in dados and t.categoria_id != categoria_anterior:
+    if pelo_usuario and "categoria" in dados and t.categoria_id != categoria_anterior:
         t.categoria_definida_manualmente = t.categoria_id is not None
+    if pelo_usuario and "ignorada" in dados and t.ignorada != tipo_e_ignorada_anteriores[1]:
+        t.ignorada_definida_manualmente = True
     t.save()
     _ajustar_saldo(conta_anterior, -efeito_anterior)
     _ajustar_saldo(t.conta_id, _efeito(t))
     if (t.tipo, t.ignorada) != tipo_e_ignorada_anteriores:
         _liberar_ocorrencia(t)
         t.partes.update(ignorada=t.ignorada)
-    _casar(t)
+    if casar:
+        _casar(t)
     return t
 
 

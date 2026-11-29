@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 MANAGE := uv run python manage.py
 
-.PHONY: help setup up up-api down run test lint format migrate makemigrations superuser convite shell
+.PHONY: help setup up up-api down run worker sincronizar test lint format migrate makemigrations superuser convite shell
 
 help: ## Lista os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -25,6 +25,12 @@ down: ## Para os containers
 
 run: ## Roda a API em modo desenvolvimento (http://localhost:8000)
 	$(MANAGE) runserver 0.0.0.0:8000
+
+worker: ## Roda o worker da fila (django-q2): sincronizações e a rotina diária
+	$(MANAGE) qcluster
+
+sincronizar: ## Sincroniza agora as conexões com a Pluggy (ex.: make sincronizar ARGS="--email x@y.com")
+	$(MANAGE) sincronizar_pluggy $(ARGS)
 
 test: ## Roda os testes
 	uv run pytest

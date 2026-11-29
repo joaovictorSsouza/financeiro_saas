@@ -7,7 +7,7 @@ Memória do projeto entre sessões. Leia antes de qualquer mudança e mantenha a
 App de finanças pessoais. Este repositório é **só a API**; o frontend é um PWA no iPhone, em repositório separado.
 
 - O usuário cadastra receitas e contas fixas do mês e lança gastos.
-- Numa fase seguinte, as transações virão automaticamente do banco via **Meu Pluggy** (API da Pluggy, Open Finance Brasil).
+- As transações vêm automaticamente do banco via **Meu Pluggy** (API da Pluggy, Open Finance Brasil), app `bancos` (fase 2).
 - Dashboard: saldo atual, saldo previsto no fim do mês, receitas × despesas, gastos por categoria, próximas contas, orçamentos e evolução de 6 meses.
 - No início há um único usuário (o dono). Depois entram amigos e familiares, cada um vendo **somente os próprios dados**. Cadastro **apenas por convite**.
 
@@ -33,10 +33,11 @@ App de finanças pessoais. Este repositório é **só a API**; o frontend é um 
 - **Cadastro por convite:** o model `Convite` tem `codigo` único gerado com `secrets`, `email` opcional, `criado_por`, `usado_por`, `expira_em` (padrão 7 dias) e `usado_em`. O registro consome o convite numa transação com `select_for_update`. Convites são gerados pelo admin ou com `manage.py criar_convite`.
 - **Rotas:** tudo sob `/api/v1/` (registrado em `config/api_v1.py`), exceto `/api/health/`, `/api/schema/`, `/api/docs/` e `/admin/`.
 - **OpenAPI** com `drf-spectacular`. O Swagger em `/api/docs/` fica aberto em DEBUG; fora dele exige login (sessão do admin ou Bearer). O schema precisa passar em `spectacular --validate --fail-on-warn` (há um teste para isso), então use `@extend_schema` em `APIView`.
-- **Throttling:** `ScopedRateThrottle` nos escopos `login` e `registro`. O cache é `DatabaseCache` (tabela `django_cache`, criada por `createcachetable` no entrypoint e no `make setup`). Na fase da Pluggy, trocar por Redis.
+- **Throttling:** `ScopedRateThrottle` nos escopos `login` e `registro`. O cache é `DatabaseCache` (tabela `django_cache`, criada por `createcachetable` no entrypoint e no `make setup`). Continua assim na fase da Pluggy (a fila usa o Postgres); Redis só se o volume pedir.
+- **Fila de tarefas:** **django-q2 com o Postgres como broker** (`Q_CLUSTER` em `base.py`: 1 worker, polling de 5 s). O worker é um segundo serviço no Easypanel com a mesma imagem, comando `python manage.py qcluster` e `RODAR_MIGRATIONS=false`. São ~4 conexões do worker + até 3 da API. Enfileire só por `apps.bancos.tarefas.enfileirar_*` (publica com `on_commit`). O agendamento diário (4h) é criado pela migration `bancos.0002` (`manage.py agendar_sincronizacao` recria).
 - **CORS:** `django-cors-headers`, com origens via `CORS_ALLOWED_ORIGINS` e sem credenciais (o JWT vai no header).
 - **Produção:** Easypanel na VPS, build pelo `Dockerfile` (multi-stage, não root, porta 8000) e gunicorn configurado em `config/gunicorn.conf.py` via env. O TLS fica no proxy (`SECURE_PROXY_SSL_HEADER`, `DRF_NUM_PROXIES=1`). Logs em JSON no stdout. O entrypoint roda `migrate` e `createcachetable` (desligável com `RODAR_MIGRATIONS=false`).
-- **Deploy (CD):** só via merge na `main` com o CI verde. O job `deploy` em `.github/workflows/ci.yml` (`needs: [lint, test, docker]`, só em push na `main`, `environment: production`, `concurrency: deploy-production`) chama o webhook do Easypanel (segredo `EASYPANEL_DEPLOY_WEBHOOK`) e espera o `/api/health/` (`vars.HEALTHCHECK_URL`) responder `versao` igual ao SHA do commit, por até 10 min. O Auto Deploy do Easypanel fica desligado. **Nunca dispare o webhook pelo código, por scripts ou manualmente pelo agente, e nunca imprima a URL dele.** A `versao` vem de `GIT_SHA`, que o Easypanel passa como build arg e o `Dockerfile` grava em `ENV`; não mova o `ARG GIT_SHA` para antes das camadas cacheadas.
+- **Deploy (CD):** só via merge na `main` com o CI verde. O job `deploy` em `.github/workflows/ci.yml` (`needs: [lint, test, docker]`, só em push na `main`, `environment: production`, `concurrency: deploy-production`) chama o webhook do Easypanel (segredo `EASYPANEL_DEPLOY_WEBHOOK`) e espera o `/api/health/` (`vars.HEALTHCHECK_URL`) responder `versao` igual ao SHA do commit, por até 10 min. **Só depois disso** (a API nova já migrou o banco), chama o webhook do worker (`EASYPANEL_WORKER_DEPLOY_WEBHOOK`). O worker é sempre atualizado depois da API. Sem o segredo, o passo é pulado com aviso. O worker não tem health HTTP: o job só registra o disparo. O Auto Deploy do Easypanel fica desligado nos dois serviços. **Nunca dispare os webhooks (API e worker) pelo código, por scripts ou manualmente pelo agente, e nunca imprima as URLs.** A `versao` vem de `GIT_SHA`, que o Easypanel passa como build arg e o `Dockerfile` grava em `ENV`; não mova o `ARG GIT_SHA` para antes das camadas cacheadas.
 - **Fuso e idioma:** `TIME_ZONE="America/Sao_Paulo"`, `USE_TZ=True`, `LANGUAGE_CODE="pt-br"`. Datas são gravadas em UTC; para "mês corrente" use `timezone.localdate()`.
 
 ## Domínio financeiro (decisões)
@@ -62,12 +63,55 @@ App de finanças pessoais. Este repositório é **só a API**; o frontend é um 
   - `fatura_cartao` é, por ora, a soma das saídas dos cartões no mês.
   - `saldo_previsto_fim_mes` é nulo para meses passados.
   - `proximas_contas` é relativo a hoje (7 dias).
-  - `alertas` sinaliza um possível pagamento de fatura na corrente sem `ignorada`. Na fase 2 (Pluggy) isso vira automático.
+  - `alertas` sinaliza um possível pagamento de fatura na corrente sem `ignorada` (com a Pluggy, isso vira exceção: a sincronização já ignora), conexões com problema ou consentimento vencendo e, só para superusuários, o `client_secret` da Pluggy vencendo ou vencido.
+- **Transação do banco:** `status` é `postada` ou `pendente`. As pendentes entram nas somas, e o frontend mostra o selo. Editar `ignorada` pela API marca `ignorada_definida_manualmente`.
+
+## Integração Pluggy (app `bancos`)
+
+- **Trava `Usuario.pode_conectar_banco`** (padrão `False`; superusuários `True`). Ela é exigida em `connect-token/`, `POST conexoes/`, `vincular_item_pluggy`, na página de teste e no vínculo pelo webhook. **Motivo:** a doc da Pluggy descreve o Meu Pluggy como gratuito para ler os **próprios** dados. Liberar para outras pessoas depende de a Pluggy confirmar o uso por terceiros. Não libere para outros usuários sem essa confirmação.
+- **Pluggy: o que a doc diz.**
+  - Api key: 2 h, header `X-API-KEY`.
+  - `client_secret`: vale **180 dias**. `PLUGGY_CLIENT_SECRET_CRIADO_EM` gera um alerta 15 dias antes; um 401 `CLIENT_SECRET_EXPIRED` não tem retry.
+  - Connect token: 30 min, com as opções dentro de `options`.
+  - Transações só pelo `GET /v2/transactions` (cursor `next`): o v1 sai do ar em 31/12/2026.
+  - Item do Meu Pluggy é **proxy**: sem `PATCH` (não dá para forçar a atualização), com refresh a cada 24 h pelo Meu Pluggy.
+  - É um item por banco.
+  - A aplicação de desenvolvimento é limitada a 100 itens.
+- **Cliente:** `apps/bancos/pluggy/cliente.py` (httpx).
+  - A api key fica em cache **em memória** (não no banco).
+  - Há retry em 429, 5xx e erros de rede.
+  - O JSON é lido com `Decimal`.
+  - Nunca logue credenciais, corpos de resposta, descrições ou valores.
+  - Os testes nunca chamam a Pluggy: use respx ou o `FakeCliente` (`apps/bancos/tests/dados.py`), e as settings de teste usam credenciais fictícias.
+- **Sinal do `amount`:**
+  - Cartão: positivo é saída e negativo é entrada (pagamento ou estorno).
+  - Corrente e poupança: o `type` decide (`DEBIT` é saída).
+  - Saldo do cartão: `-balance` (limite usado).
+- **Sincronização** (`services/sincronizar.py`):
+  - **Janela:** 1ª vez da conta `PLUGGY_DIAS_PRIMEIRA_SYNC` (365); depois, a última completa − 7 dias. A janela só avança com sucesso total.
+  - **Upsert e escritas:** o upsert é por `pluggy_transaction_id`. As escritas passam por `financas/services/transacoes.py` com `pelo_usuario=False, casar=False`; o casamento roda no fim, pelos meses afetados.
+  - **O que a sincronização não toca:** categoria manual, `ignorada_definida_manualmente`, observação e descrição. Numa transação dividida, também valor, data e tipo.
+  - **Categoria:** regras → `MapeamentoCategoriaPluggy` → nenhuma. Os mapeamentos padrão casam por palavra inteira do nome da categoria Pluggy (os ids não estão documentados). Com `category` nulo, tudo funciona.
+  - **Ignoradas automáticas:** "Credit card payment", `PAGAMENTO_FATURA` e "Same person transfer".
+  - **Transação que sumiu:**
+    - Só o evento `transactions/deleted` apaga, e só sem intervenção do usuário (`Transacao.tem_intervencao_do_usuario`).
+    - Sumir da janela apenas marca `removida_na_origem_em` (e `ignorada`, se não houver intervenção), e só com a conta lida inteira.
+    - Se mais de 20% da janela sumir de uma vez, nada é marcado e o log fica `parcial`.
+- **Webhook:** `POST /api/v1/bancos/webhook/<PLUGGY_WEBHOOK_SECRET>/`.
+  - Segredo no path, porque o `webhookUrl` do connect token não manda headers customizados.
+  - Com `PLUGGY_WEBHOOK_SIGNING_SECRET`, o HMAC `X-Pluggy-Signature` é obrigatório.
+  - Idempotente por `eventId` (`EventoWebhook`).
+  - Só enfileira e responde 200.
+  - O item define o usuário; um `clientUserId` divergente é descartado.
+  - O filtro `apps.core.logs.MascararSegredos` tira o segredo dos logs (gunicorn e django.request).
+- **Dashboard:** expõe `ultima_sincronizacao` (a mais antiga entre as conexões ativas) e `conexoes_bancarias`. Não sincronize no request.
+- **`fatura_cartao`:** continua sendo a soma das saídas do cartão no mês. O `GET /bills` da Pluggy parece trazer só faturas fechadas, então fica para depois.
+- **Página de teste:** `/bancos/conectar/` (sessão do admin, só `DEBUG` ou superusuário). Widget fixado em `cdn.pluggy.ai/pluggy-connect/v2.11.0`.
 
 ## Convenções de código
 
 - **Apps** ficam em `apps/<nome>/` com `name = "apps.<nome>"`. Cada app tem `models.py`, `serializers.py`, `views.py`, `urls.py`, `admin.py`, `services.py` (regras de negócio fora das views) e `tests/` (com `factories.py`).
-- **Apps de domínio:** `financas` (todo o domínio: categorias, contas, transações, regras, recorrências, ocorrências e orçamentos), `dashboard` (leitura agregada, sem models) e `bancos` (integração Pluggy, fase 2, ainda não criado). As regras de negócio do `financas` ficam em `apps/financas/services/` (um módulo por assunto) em vez de um `services.py` único.
+- **Apps de domínio:** `financas` (todo o domínio: categorias, contas, transações, regras, recorrências, ocorrências e orçamentos), `dashboard` (leitura agregada, sem models) e `bancos` (integração Pluggy: `ConexaoPluggy`, `SincronizacaoLog`, `MapeamentoCategoriaPluggy`, `EventoWebhook`; regras em `apps/bancos/services/`). `ContaFinanceira.conexao_pluggy` é FK (`SET_NULL`) para `bancos.ConexaoPluggy`. `EventoWebhook` é infraestrutura (sem `usuario`). As regras de negócio do `financas` ficam em `apps/financas/services/` (um módulo por assunto) em vez de um `services.py` único.
 - **Views de domínio:** herde de `apps.core.api.DoUsuarioViewSet` (ou `DoUsuarioSomenteLeituraViewSet`) e defina `model`. A base filtra por `usuario=self.request.user`, grava `usuario` no `perform_create`, devolve 409 em `ProtectedError`/`RestrictedError` e trata o `swagger_fake_view`. Nunca use `Model.objects.all()` numa view.
 - **Serializers:** liste os `fields` explicitamente (nada de `__all__`) e deixe `usuario` fora ou como `read_only`. Toda FK recebida no body usa `apps.core.api.CampoDoUsuario(Model)`, que só aceita objetos do usuário autenticado (id de outro usuário → 400). Unicidades que envolvem `usuario` são validadas no `validate()` do serializer, porque `usuario` não vem no body.
 - **Escritas com efeito colateral passam pelos serviços:** transações por `services/transacoes.py`, que cuida do saldo, das regras e do casamento; recorrências por `sincronizar_recorrencia`. O admin também chama esses serviços.
@@ -96,3 +140,7 @@ App de finanças pessoais. Este repositório é **só a API**; o frontend é um 
 | `manage.py criar_categorias_padrao <email>` | Categorias padrão para um usuário existente (idempotente) |
 | `manage.py gerar_ocorrencias --mes AAAA-MM [--email]` | Gera as ocorrências do mês (idempotente) |
 | `manage.py verificar_rls` | Lista dono e RLS das tabelas do `public`; falha se houver problema |
+| `make worker` | Worker da fila (`qcluster`) |
+| `manage.py vincular_item_pluggy <email> <item_id>` | Vincula um item da Pluggy a um usuário (exige `pode_conectar_banco`) |
+| `manage.py sincronizar_pluggy [--email] [--item]` | Sincroniza agora, sem a fila |
+| `manage.py agendar_sincronizacao` | Recria o agendamento diário (idempotente) |

@@ -15,6 +15,8 @@ from django.db.models import Q, Sum
 from django.db.models.functions import Coalesce, TruncMonth
 from django.utils import timezone
 
+from apps.bancos.models import ConexaoPluggy
+from apps.bancos.services.segredo import alertas_do_segredo
 from apps.financas.datas import primeiro_dia, somar_meses, ultimo_dia, ultimos_meses
 from apps.financas.models import (
     Categoria,
@@ -29,6 +31,8 @@ from apps.financas.services.ocorrencias import gerar_ocorrencias
 from apps.financas.services.texto import normalizar
 
 DIAS_PROXIMAS_CONTAS = 7
+DIAS_AVISO_CONSENTIMENTO = 15
+STATUS_COM_PROBLEMA = {"LOGIN_ERROR", "OUTDATED", "WAITING_USER_INPUT", "NAO_ENCONTRADO"}
 TOP_MAIORES_GASTOS = 5
 PALAVRAS_FATURA = ("fatura", "cartao")
 
@@ -197,9 +201,61 @@ def maiores_gastos(queryset) -> list[dict]:
     ]
 
 
-def alertas(usuario, mes) -> list[dict]:
-    """Por enquanto: possível pagamento de fatura na conta corrente sem `ignorada`, que
-    contaria a despesa duas vezes (no cartão e na corrente). Na fase 2 vira automático."""
+def conexoes_bancarias(usuario) -> list[dict]:
+    return [
+        {
+            "conexao": c.pk,
+            "instituicao": c.instituicao,
+            "status": c.status,
+            "ultima_sincronizacao": c.ultima_sincronizacao,
+            "consentimento_expira_em": c.consentimento_expira_em,
+        }
+        for c in ConexaoPluggy.objects.filter(usuario=usuario, ativa=True).order_by("instituicao")
+    ]
+
+
+def ultima_sincronizacao(conexoes: list[dict]):
+    """A mais antiga entre as conexões ativas (None se não há conexão ou se alguma nunca
+    sincronizou): o frontend decide se pede uma sincronização manual."""
+    datas = [c["ultima_sincronizacao"] for c in conexoes]
+    if not datas or None in datas:
+        return None
+    return min(datas)
+
+
+def _alertas_das_conexoes(usuario, conexoes: list[dict], hoje: datetime.date) -> list[dict]:
+    itens = []
+    limite = hoje + datetime.timedelta(days=DIAS_AVISO_CONSENTIMENTO)
+    for c in conexoes:
+        nome = c["instituicao"] or "banco"
+        if c["status"] in STATUS_COM_PROBLEMA:
+            itens.append(
+                {
+                    "tipo": "conexao_com_problema",
+                    "mensagem": f"A conexão com {nome} precisa de atenção ({c['status']}). "
+                    "Reconecte o banco no Meu Pluggy.",
+                    "transacao": None,
+                }
+            )
+        expira = c["consentimento_expira_em"]
+        if expira and timezone.localdate(expira) <= limite:
+            itens.append(
+                {
+                    "tipo": "consentimento_vencendo",
+                    "mensagem": f"O consentimento do Open Finance com {nome} vence em "
+                    f"{timezone.localdate(expira):%d/%m/%Y}. Renove no Meu Pluggy.",
+                    "transacao": None,
+                }
+            )
+    return itens
+
+
+def alertas(usuario, mes, hoje: datetime.date | None = None, conexoes=None) -> list[dict]:
+    """- Possível pagamento de fatura na corrente sem `ignorada` (contaria a despesa duas
+      vezes). Com a Pluggy, a sincronização já ignora sozinha quando a categoria do banco
+      indica pagamento de fatura, então isto vira exceção (contas manuais, categoria nula).
+    - Conexões com problema ou consentimento perto de vencer.
+    - Só para superusuários: client_secret da Pluggy vencendo ou vencido."""
     suspeitas = Transacao.objects.filter(
         usuario=usuario,
         conta__tipo=ContaFinanceira.Tipo.CORRENTE,
@@ -223,6 +279,12 @@ def alertas(usuario, mes) -> list[dict]:
                     "transacao": t.pk,
                 }
             )
+    hoje = hoje or timezone.localdate()
+    if conexoes is None:
+        conexoes = conexoes_bancarias(usuario)
+    itens += _alertas_das_conexoes(usuario, conexoes, hoje)
+    if getattr(usuario, "is_superuser", False):
+        itens += alertas_do_segredo(hoje)
     return itens
 
 
@@ -232,6 +294,7 @@ def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> di
     preparar_mes(usuario, mes)
 
     do_mes = transacoes_do_mes(usuario, mes)
+    conexoes = conexoes_bancarias(usuario)
     atual = totais(do_mes)
     anterior = totais(transacoes_do_mes(usuario, somar_meses(mes, -1)))
 
@@ -269,7 +332,9 @@ def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> di
         "proximas_contas": proximas_contas(usuario, hoje),
         "orcamentos": orcamentos(usuario, do_mes, mes),
         "maiores_gastos": maiores_gastos(do_mes),
-        "alertas": alertas(usuario, mes),
+        "alertas": alertas(usuario, mes, hoje, conexoes),
+        "ultima_sincronizacao": ultima_sincronizacao(conexoes),
+        "conexoes_bancarias": conexoes,
     }
 
 

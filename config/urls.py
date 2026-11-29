@@ -11,4 +11,6 @@ urlpatterns = [
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SwaggerView.as_view(url_name="schema"), name="docs"),
     path("api/v1/", include("config.api_v1")),
+    # Página de teste do Pluggy Connect (só DEBUG ou superusuário).
+    path("bancos/", include("apps.bancos.urls_pagina")),
 ]

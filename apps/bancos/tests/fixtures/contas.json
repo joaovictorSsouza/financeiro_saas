@@ -1,0 +1,43 @@
+{
+  "page": 1,
+  "total": 2,
+  "totalPages": 1,
+  "results": [
+    {
+      "id": "acc-corrente-0001",
+      "type": "BANK",
+      "subtype": "CHECKING_ACCOUNT",
+      "number": "0001/12345-0",
+      "name": "Conta Corrente",
+      "marketingName": "Conta Corrente Exemplo",
+      "balance": 1520.35,
+      "currencyCode": "BRL",
+      "itemId": "7a1b3c5d-0000-4000-8000-000000000001",
+      "bankData": {"transferNumber": "0001/12345-0", "closingBalance": 1520.35},
+      "creditData": null
+    },
+    {
+      "id": "acc-cartao-0001",
+      "type": "CREDIT",
+      "subtype": "CREDIT_CARD",
+      "number": "1234",
+      "name": "Mastercard Gold",
+      "marketingName": null,
+      "balance": 830.1,
+      "currencyCode": "BRL",
+      "itemId": "7a1b3c5d-0000-4000-8000-000000000001",
+      "bankData": null,
+      "creditData": {
+        "level": "GOLD",
+        "brand": "MASTERCARD",
+        "creditLimit": 5000,
+        "availableCreditLimit": 4169.9,
+        "balanceDueDate": "2026-12-10T00:00:00.000Z",
+        "balanceCloseDate": null,
+        "minimumPayment": null,
+        "status": "ACTIVE",
+        "holderType": "MAIN"
+      }
+    }
+  ]
+}

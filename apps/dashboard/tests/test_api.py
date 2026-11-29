@@ -41,6 +41,8 @@ def test_resumo_formato(cliente_autenticado, usuario, hoje):
         "orcamentos",
         "maiores_gastos",
         "alertas",
+        "ultima_sincronizacao",
+        "conexoes_bancarias",
     }
     assert (corpo["mes"], corpo["saldo_atual"], corpo["despesas_mes"]) == (
         "2026-11-01",

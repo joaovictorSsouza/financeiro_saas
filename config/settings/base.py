@@ -4,15 +4,27 @@ Toda configuração sensível ou que varia por ambiente vem de variáveis de amb
 (django-environ). Em desenvolvimento, um arquivo `.env` na raiz é lido se existir.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 env = environ.Env()
 environ.Env.read_env(BASE_DIR / ".env", overwrite=False)
+
+
+def _data_opcional(valor: str):
+    """AAAA-MM-DD → date; vazio → None."""
+    if not valor:
+        return None
+    try:
+        return date.fromisoformat(valor)
+    except ValueError as erro:
+        raise ImproperlyConfigured(f"Data inválida (use AAAA-MM-DD): {valor!r}") from erro
+
 
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
@@ -38,12 +50,14 @@ THIRD_PARTY_APPS = [
     "drf_spectacular",
     "corsheaders",
     "django_filters",
+    "django_q",
 ]
 LOCAL_APPS = [
     "apps.core",
     "apps.accounts",
     "apps.financas",
     "apps.dashboard",
+    "apps.bancos",
 ]
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
@@ -145,6 +159,15 @@ SPECTACULAR_SETTINGS = {
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
     "SERVE_PERMISSIONS": ["apps.core.permissions.AutenticadoOuDebug"],
+    # Vários models têm `tipo`/`status` com escolhas diferentes: nomes fixos para os enums.
+    "ENUM_NAME_OVERRIDES": {
+        "TipoCategoriaEnum": "apps.financas.models.Categoria.Tipo",
+        "TipoContaEnum": "apps.financas.models.ContaFinanceira.Tipo",
+        "TipoTransacaoEnum": "apps.financas.models.Transacao.Tipo",
+        "StatusTransacaoEnum": "apps.financas.models.Transacao.Status",
+        "TipoRecorrenciaEnum": "apps.financas.models.Recorrencia.Tipo",
+        "StatusOcorrenciaEnum": "apps.financas.models.Ocorrencia.Status",
+    },
 }
 
 # --- CORS -----------------------------------------------------------------------
@@ -190,16 +213,57 @@ STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
 
+# --- Pluggy (Meu Pluggy / Open Finance) ----------------------------------------
+# Credenciais da aplicação na Pluggy: só no backend, nunca em logs nem no frontend.
+PLUGGY_CLIENT_ID = env("PLUGGY_CLIENT_ID", default="")
+PLUGGY_CLIENT_SECRET = env("PLUGGY_CLIENT_SECRET", default="")
+PLUGGY_API_URL = env("PLUGGY_API_URL", default="https://api.pluggy.ai")
+PLUGGY_TIMEOUT = env.float("PLUGGY_TIMEOUT", default=20.0)
+# O client_secret vale 180 dias. Com a data de criação, o dashboard (superusuários) e a
+# sincronização diária avisam a partir de 15 dias antes de vencer.
+PLUGGY_CLIENT_SECRET_CRIADO_EM = _data_opcional(env("PLUGGY_CLIENT_SECRET_CRIADO_EM", default=""))
+# Segredo que vai no path da URL do webhook. Vazio = webhook desligado (404).
+PLUGGY_WEBHOOK_SECRET = env("PLUGGY_WEBHOOK_SECRET", default="")
+# Segredo de assinatura (whsec_...) gerado no Dashboard da Pluggy. Definido = HMAC obrigatório.
+PLUGGY_WEBHOOK_SIGNING_SECRET = env("PLUGGY_WEBHOOK_SIGNING_SECRET", default="")
+# URL pública da API (https), usada para montar a URL do webhook no connect token.
+API_URL_PUBLICA = env("API_URL_PUBLICA", default="").rstrip("/")
+PLUGGY_DIAS_PRIMEIRA_SYNC = env.int("PLUGGY_DIAS_PRIMEIRA_SYNC", default=365)
+
+# --- Fila de tarefas (django-q2, broker no próprio Postgres) ----------------------
+# Pensado para não pesar no pooler do Supabase: 1 worker e polling a cada 5 s. O cluster
+# (`manage.py qcluster`) abre cerca de 3 + Q_WORKERS conexões (sentinela, pusher, monitor
+# e workers).
+Q_CLUSTER = {
+    "name": "financeiro",
+    "orm": "default",
+    "workers": env.int("Q_WORKERS", default=1),
+    "poll": env.float("Q_POLL", default=5.0),
+    "timeout": env.int("Q_TIMEOUT", default=600),
+    "retry": env.int("Q_TIMEOUT", default=600) + 60,
+    "max_attempts": 1,
+    "queue_limit": 10,
+    "save_limit": 200,
+    "catch_up": False,
+    "ack_failures": True,
+    "label": "Fila de tarefas",
+}
+
 # --- Logging --------------------------------------------------------------------
 LOG_LEVEL = env("DJANGO_LOG_LEVEL", default="INFO")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "filters": {"mascarar_segredos": {"()": "apps.core.logs.MascararSegredos"}},
     "formatters": {
         "simples": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"},
     },
     "handlers": {
-        "console": {"class": "logging.StreamHandler", "formatter": "simples"},
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "simples",
+            "filters": ["mascarar_segredos"],
+        },
     },
     "root": {"handlers": ["console"], "level": LOG_LEVEL},
 }

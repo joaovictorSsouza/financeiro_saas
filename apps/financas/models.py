@@ -99,11 +99,15 @@ class ContaFinanceira(ModeloBase):
     instituicao = models.CharField("instituição", max_length=80, blank=True)
     saldo_centavos = models.BigIntegerField("saldo (centavos)", default=0)
     limite_centavos = models.BigIntegerField("limite (centavos)", null=True, blank=True)
-    # Integração Pluggy (fase 2, app `bancos`). Texto porque o formato dos ids é de
-    # terceiros; "" = sem Pluggy. A conexão (item) fica como texto solto até existir o
-    # model de conexão.
-    conexao_pluggy_id = models.CharField(
-        "conexão Pluggy (item)", max_length=64, blank=True, default=""
+    # Integração Pluggy (app `bancos`). O id da conta é texto porque o formato é de
+    # terceiros; "" = conta manual.
+    conexao_pluggy = models.ForeignKey(
+        "bancos.ConexaoPluggy",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="contas",
+        verbose_name="conexão Pluggy",
     )
     pluggy_account_id = models.CharField("conta Pluggy", max_length=64, blank=True, default="")
     ativa = models.BooleanField("ativa", default=True)
@@ -145,6 +149,10 @@ class Transacao(ModeloBase):
         MANUAL = "manual", "Manual"
         BANCO = "banco", "Banco"
 
+    class Status(models.TextChoices):
+        POSTADA = "postada", "Postada"
+        PENDENTE = "pendente", "Pendente"
+
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="transacoes"
     )
@@ -176,6 +184,18 @@ class Transacao(ModeloBase):
     pluggy_transaction_id = models.CharField(
         "transação Pluggy", max_length=64, blank=True, default=""
     )
+    # Categoria que a Pluggy deu (id de 8 dígitos), para reaplicar o mapeamento.
+    pluggy_categoria_id = models.CharField(
+        "categoria Pluggy", max_length=16, blank=True, default=""
+    )
+    # Pendente = ainda não compensada no banco (compra na fatura aberta, agendamento).
+    # Entra nas somas normalmente; o frontend mostra o selo "pendente".
+    status = models.CharField(
+        "status", max_length=10, choices=Status.choices, default=Status.POSTADA
+    )
+    # A transação sumiu da Pluggy (fora do evento transactions/deleted): fica marcada e,
+    # se o usuário não mexeu nela, ignorada.
+    removida_na_origem_em = models.DateTimeField("removida na origem em", null=True, blank=True)
     parcela_atual = models.PositiveSmallIntegerField("parcela atual", null=True, blank=True)
     total_parcelas = models.PositiveSmallIntegerField("total de parcelas", null=True, blank=True)
     ignorada = models.BooleanField(
@@ -183,6 +203,11 @@ class Transacao(ModeloBase):
         default=False,
         help_text="Fica fora de receitas e despesas (ex.: transferência entre contas próprias, "
         "pagamento da fatura do cartão).",
+    )
+    ignorada_definida_manualmente = models.BooleanField(
+        "ignorada definida manualmente",
+        default=False,
+        help_text="O usuário marcou ou desmarcou `ignorada`; a sincronização não muda mais.",
     )
     observacao = models.TextField("observação", blank=True)
     transacao_pai = models.ForeignKey(
@@ -227,6 +252,17 @@ class Transacao(ModeloBase):
     def efeito_no_saldo(self) -> int:
         """Quanto esta transação soma ao saldo da conta (negativo para saídas)."""
         return self.valor_centavos if self.tipo == self.Tipo.ENTRADA else -self.valor_centavos
+
+    @property
+    def tem_intervencao_do_usuario(self) -> bool:
+        """O usuário mexeu nela (categoria, ignorada, observação ou divisão). A
+        sincronização com o banco nunca apaga uma transação assim."""
+        return bool(
+            self.categoria_definida_manualmente
+            or self.ignorada_definida_manualmente
+            or self.observacao.strip()
+            or self.dividida
+        )
 
     @property
     def estorno(self) -> bool:

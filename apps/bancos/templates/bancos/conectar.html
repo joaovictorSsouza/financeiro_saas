@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conectar banco (teste do Pluggy Connect)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    button { font-size: 1rem; padding: .6rem 1.2rem; cursor: pointer; }
+    pre { background: #f4f4f4; padding: 1rem; white-space: pre-wrap; word-break: break-word; }
+    .aviso { color: #8a6d00; }
+  </style>
+  <script src="{{ script_widget }}"></script>
+</head>
+<body>
+  <h1>Conectar banco</h1>
+  <p>Logado como <strong>{{ request.user.email }}</strong>.</p>
+  <p>No widget, escolha o conector <strong>Meu Pluggy</strong> (não o do banco): ele usa o
+    consentimento que você já deu no meu.pluggy.ai. Repita uma vez para cada banco conectado
+    no Meu Pluggy.</p>
+  {% if debug %}<p class="aviso">DEBUG ligado: página aberta a qualquer usuário logado com permissão.</p>{% endif %}
+  <button id="conectar" type="button">Abrir o Pluggy Connect</button>
+  <h2>Resultado</h2>
+  <pre id="saida">—</pre>
+  {% csrf_token %}
+  <script>
+    const saida = document.getElementById("saida");
+    const csrf = document.querySelector("[name=csrfmiddlewaretoken]").value;
+    const mostrar = (texto) => { saida.textContent = texto; };
+
+    async function postar(url, corpo) {
+      const resposta = await fetch(url, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
+        body: JSON.stringify(corpo || {}),
+      });
+      const dados = await resposta.json().catch(() => ({}));
+      if (!resposta.ok) throw new Error(dados.detail || `HTTP ${resposta.status}`);
+      return dados;
+    }
+
+    document.getElementById("conectar").addEventListener("click", async () => {
+      try {
+        mostrar("Gerando o connect token...");
+        const { connect_token } = await postar("{% url 'bancos_pagina:token' %}");
+        const widget = new PluggyConnect({
+          connectToken: connect_token,
+          onSuccess: async ({ item }) => {
+            mostrar(`Item ${item.id} conectado. Vinculando...`);
+            try {
+              const conexao = await postar("{% url 'bancos_pagina:vincular' %}", { item_id: item.id });
+              mostrar(JSON.stringify(conexao, null, 2) + "\n\nA primeira sincronização foi enfileirada (o worker precisa estar rodando).");
+            } catch (erro) { mostrar(`Erro ao vincular: ${erro.message}`); }
+          },
+          onError: (erro) => {
+            mostrar(`Erro no widget: ${erro.message || erro}` +
+              "\nSe o item ficou pendente, o webhook item/created vincula sozinho.");
+          },
+        });
+        widget.init();
+        mostrar("Widget aberto.");
+      } catch (erro) { mostrar(`Erro: ${erro.message}`); }
+    });
+  </script>
+</body>
+</html>

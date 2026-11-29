@@ -25,6 +25,7 @@ class UsuarioManager(BaseUserManager):
     def create_superuser(self, email, password=None, **extra):
         extra.setdefault("is_staff", True)
         extra.setdefault("is_superuser", True)
+        extra.setdefault("pode_conectar_banco", True)
         if extra.get("is_staff") is not True or extra.get("is_superuser") is not True:
             raise ValueError("Superusuário precisa de is_staff=True e is_superuser=True.")
         return self._criar(email, password, **extra)
