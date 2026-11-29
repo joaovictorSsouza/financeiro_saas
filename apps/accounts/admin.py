@@ -22,13 +22,14 @@ class UsuarioAdmin(UserAdmin):
     form = UsuarioChangeForm
     add_form = UsuarioCreationForm
     ordering = ("email",)
-    list_display = ("email", "nome", "is_active", "is_staff", "criado_em")
-    list_filter = ("is_active", "is_staff", "is_superuser")
+    list_display = ("email", "nome", "is_active", "is_staff", "pode_conectar_banco", "criado_em")
+    list_filter = ("is_active", "is_staff", "is_superuser", "pode_conectar_banco")
     search_fields = ("email", "nome")
     readonly_fields = ("id", "criado_em", "atualizado_em", "last_login")
     fieldsets = (
         (None, {"fields": ("id", "email", "password")}),
         ("Dados pessoais", {"fields": ("nome",)}),
+        ("Banco (Meu Pluggy)", {"fields": ("pode_conectar_banco",)}),
         (
             "Permissões",
             {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")},

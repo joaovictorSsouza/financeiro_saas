@@ -28,6 +28,13 @@ class Usuario(ModeloBase, AbstractBaseUser, PermissionsMixin):
         default=False,
         help_text="Pode acessar o admin do Django.",
     )
+    # Trava por usuário da integração com o banco (Meu Pluggy). Liberar para outras pessoas
+    # depende de a Pluggy confirmar o uso do Meu Pluggy por terceiros (ver CLAUDE.md).
+    pode_conectar_banco = models.BooleanField(
+        "pode conectar banco",
+        default=False,
+        help_text="Libera a conexão com o banco via Meu Pluggy (Pluggy). Padrão: só o dono.",
+    )
 
     objects = UsuarioManager()
 

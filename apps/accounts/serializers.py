@@ -83,5 +83,5 @@ class MeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Usuario
-        fields = ("id", "email", "nome", "criado_em", "last_login")
-        read_only_fields = ("id", "email", "criado_em", "last_login")
+        fields = ("id", "email", "nome", "criado_em", "last_login", "pode_conectar_banco")
+        read_only_fields = ("id", "email", "criado_em", "last_login", "pode_conectar_banco")
