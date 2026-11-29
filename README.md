@@ -54,8 +54,10 @@ Endereços úteis em desenvolvimento:
 |---|---|
 | `make setup` | `uv sync`, cria o `.env`, instala o pre-commit, sobe o Postgres, roda `migrate` e `createcachetable` |
 | `make up` / `make down` | Sobe e para o Postgres local |
-| `make up-api` | Sobe Postgres + API usando a **imagem de produção** (gunicorn) em http://localhost:8000 |
+| `make up-api` | Sobe Postgres + API + worker usando a **imagem de produção** (gunicorn) em http://localhost:8000 |
 | `make run` | `runserver` em http://localhost:8000 |
+| `make worker` | Worker da fila (django-q2: sincronizações com a Pluggy e rotina diária) |
+| `make sincronizar ARGS="..."` | Sincroniza agora as conexões com a Pluggy (`--email`, `--item`) |
 | `make test` | Roda o pytest |
 | `make lint` / `make format` | Roda o ruff (verificar / corrigir) |
 | `make migrate` / `make makemigrations` | Aplica / gera migrations |
@@ -128,12 +130,64 @@ Regras que valem para o app inteiro:
 - **Ocorrências:** são geradas a partir das recorrências sempre que um mês é consultado, e também ao criar uma recorrência. Elas são casadas sozinhas com transações de valor ±10% e data até 5 dias antes ou depois do vencimento. "Atrasada" é calculado: prevista com vencimento antes de hoje.
 - **Categorias padrão:** são criadas no registro. Para um usuário que já existia, rode `python manage.py criar_categorias_padrao <email>`.
 
+- **Transações do banco:** o campo `status` vale `postada` ou `pendente` (ainda não compensada: compra na fatura aberta, agendamento). As pendentes entram nas somas; o frontend mostra o selo "pendente". `removida_na_origem_em` preenchido = a transação sumiu da Pluggy (veja abaixo).
+
 Comandos de gestão:
 
 ```bash
 uv run python manage.py criar_categorias_padrao voce@exemplo.com   # idempotente
 uv run python manage.py gerar_ocorrencias --mes 2026-12 [--email voce@exemplo.com]
 uv run python manage.py verificar_rls                              # confere o RLS (abaixo)
+```
+
+### Bancos (Meu Pluggy)
+
+As transações vêm do banco pelo **Meu Pluggy** ([meu.pluggy.ai](https://meu.pluggy.ai)), via Open Finance. O app usa **uma** aplicação da Pluggy (`PLUGGY_CLIENT_ID`/`PLUGGY_CLIENT_SECRET`, só no backend). Cada usuário conecta os próprios bancos no Meu Pluggy e autoriza o nosso app no Pluggy Connect, escolhendo o conector **Meu Pluggy**. Isso gera **um item por banco**, que vira uma `ConexaoPluggy`.
+
+> **Trava por usuário (`pode_conectar_banco`):** só usuários com esse campo ligado (no admin, em *Usuários*) podem conectar banco. O padrão é `False`; superusuários já nascem com `True`. **Motivo:** a documentação da Pluggy descreve o Meu Pluggy como gratuito para *"ler seus próprios dados"*. Liberar para amigos e família depende de a Pluggy confirmar que pode haver uso por terceiros (e talvez de uma aplicação de produção paga). O resto do app funciona normalmente sem banco conectado.
+
+| Rota | Descrição |
+|---|---|
+| `POST /api/v1/bancos/connect-token/` | Token para abrir o Pluggy Connect (vale 30 min). 403 sem `pode_conectar_banco` |
+| `GET /api/v1/bancos/conexoes/` | Bancos conectados |
+| `POST /api/v1/bancos/conexoes/` | `{item_id}` (o `item.id` do `onSuccess` do widget): valida na Pluggy, cria a conexão e enfileira a 1ª sincronização. Item de outro usuário → 409 |
+| `GET /api/v1/bancos/conexoes/{id}/` | Detalhe com as contas e o último log de sincronização |
+| `DELETE /api/v1/bancos/conexoes/{id}/` | Remove o item na Pluggy. As contas viram manuais; com `?apagar_dados=true`, contas e transações importadas são apagadas |
+| `POST /api/v1/bancos/conexoes/{id}/sincronizar/` | Sincroniza em segundo plano (1 vez a cada 10 min por conexão; senão 429) |
+| `GET/PUT /api/v1/bancos/mapeamentos-categoria/{id}/` | Categoria da Pluggy → sua categoria (`{categoria}`). Ao trocar, recategoriza as importadas sem categoria manual |
+| `POST /api/v1/bancos/webhook/<PLUGGY_WEBHOOK_SECRET>/` | Webhook da Pluggy (público, protegido pelo segredo no path e pela assinatura HMAC) |
+| `GET /bancos/conectar/` | Página de teste do widget (só `DEBUG` ou superusuário logado no admin) |
+
+**Como a sincronização funciona** (`apps/bancos/services/sincronizar.py`):
+
+- **Quando roda:** pela rotina diária às 4h (django-q2; o agendamento é criado pela migration); pelo webhook da Pluggy, quando o Meu Pluggy atualiza (a cada 24 h); e manualmente. O dashboard expõe `ultima_sincronizacao` e `conexoes_bancarias`, e o frontend decide se pede uma sincronização manual. **Itens do Meu Pluggy não aceitam atualização forçada** (sem `PATCH`): o manual só relê o que a Pluggy já tem.
+- **Janela:** na primeira vez de cada conta, `PLUGGY_DIAS_PRIMEIRA_SYNC` dias (365); depois, a partir da última sincronização completa menos 7 dias.
+- **Upsert:** pelo `pluggy_transaction_id`, de forma idempotente. A sincronização nunca sobrescreve a categoria manual, a `ignorada` escolhida pelo usuário, a observação ou a descrição editada.
+- **Valores e sentido:** tudo em centavos inteiros. No cartão, valor positivo é gasto e negativo é pagamento ou estorno; na corrente, vale o `type` (`DEBIT`/`CREDIT`). Compras internacionais usam `amountInAccountCurrency`.
+- **Categoria:** primeiro as regras do usuário; sem regra, o mapeamento da categoria da Pluggy (os padrões casam pelo nome com as categorias padrão); sem mapeamento, fica sem categoria. A categorização da Pluggy pode virar recurso pago: com `category` nulo, tudo segue funcionando.
+- **Ignoradas automáticas:** pagamento de fatura (categoria "Credit card payment" ou `operationType` `PAGAMENTO_FATURA`) e transferência para o mesmo titular ("Same person transfer"). O alerta de fatura do dashboard vira exceção.
+- **Transações que sumiram:** só o evento `transactions/deleted` apaga, e só o que não tem intervenção do usuário (categoria ou `ignorada` manual, observação, divisão). O que só sumiu da janela consultada **nunca** é apagado: ganha `removida_na_origem_em` e, sem intervenção, `ignorada`. Isso só acontece se a conta foi lida inteira, e nunca se mais de 20% da janela sumir de uma vez (nesse caso o log fica `parcial`).
+- **Erros:** um erro numa conta não aborta as outras. Tudo fica em `SincronizacaoLog` (admin e `GET conexoes/{id}/`), sem descrições nem valores. Um `401 CLIENT_SECRET_EXPIRED` fica marcado no log e vira alerta para superusuários, sem novas tentativas.
+
+**Configurar a Pluggy (uma vez):**
+
+1. No [Dashboard da Pluggy](https://dashboard.pluggy.ai), em *Applications*, pegue o `client_id` e o `client_secret` da aplicação. Coloque em `PLUGGY_CLIENT_ID`/`PLUGGY_CLIENT_SECRET` e a data de hoje em `PLUGGY_CLIENT_SECRET_CRIADO_EM`. O segredo vale 180 dias.
+2. Adicione o conector **Meu Pluggy** à lista de conectores da aplicação (veja o [README do meu-pluggy](https://github.com/pluggyai/meu-pluggy)).
+3. Webhook: gere `PLUGGY_WEBHOOK_SECRET` (`uv run python -c "import secrets; print(secrets.token_urlsafe(48))"`) e defina `API_URL_PUBLICA=https://api.seudominio.com.br`. O connect token já manda a URL `https://api.seudominio.com.br/api/v1/bancos/webhook/<segredo>/`. Em *Applications → Configure → Webhooks*, cadastre a mesma URL (evento `all`) e clique em **Generate signing secret**; o valor `whsec_...` vai em `PLUGGY_WEBHOOK_SIGNING_SECRET` (aí a assinatura passa a ser obrigatória).
+
+**Vincular o meu item** (enquanto o PWA não existe):
+
+- **Pela página de teste:** entre no `/admin/` e abra `/bancos/conectar/`. Clique em *Abrir o Pluggy Connect*, escolha **Meu Pluggy** e autorize (uma vez por banco). O item é vinculado sozinho.
+- **Pelo comando:** se o item foi criado fora do app (ex.: aplicação demo do Dashboard), rode `python manage.py vincular_item_pluggy voce@exemplo.com <item_id>`.
+- **Para conferir:** `python manage.py sincronizar_pluggy --email voce@exemplo.com` sincroniza na hora, sem a fila, e mostra o resultado.
+
+Comandos:
+
+```bash
+uv run python manage.py vincular_item_pluggy voce@exemplo.com <item_id>
+uv run python manage.py sincronizar_pluggy [--email voce@exemplo.com] [--item <item_id>]
+uv run python manage.py agendar_sincronizacao   # recria o agendamento diário (idempotente)
+make worker                                      # worker da fila (qcluster) em dev
 ```
 
 ---
@@ -163,6 +217,15 @@ Veja o [`.env.example`](.env.example), que documenta todas. As principais:
 | `DJANGO_SECURE_HSTS_SECONDS` | não | `2592000` (30 dias) | HSTS |
 | `DJANGO_LOG_LEVEL` | não | `INFO` | Nível de log (JSON no stdout em prod) |
 | `GIT_SHA` | não (automático) | hash do commit | Exposto no `/api/health/` como `versao`. O Easypanel passa como build arg; não defina à mão |
+| `PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET` | sim, para bancos | Dashboard da Pluggy → *Applications* | Credenciais da aplicação Pluggy (só backend) |
+| `PLUGGY_CLIENT_SECRET_CRIADO_EM` | recomendada | `2026-11-28` | Data de criação do secret (vale 180 dias); avisa 15 dias antes |
+| `PLUGGY_API_URL` | não | `https://api.pluggy.ai` | URL da API |
+| `PLUGGY_TIMEOUT` | não | `20` | Timeout (s) por chamada |
+| `PLUGGY_WEBHOOK_SECRET` | sim, para o webhook | `token_urlsafe(48)` | Segredo no path da URL do webhook; vazio = webhook desligado |
+| `PLUGGY_WEBHOOK_SIGNING_SECRET` | recomendada | `whsec_...` (Dashboard → *Webhooks* → *Generate signing secret*) | Torna obrigatória a assinatura `X-Pluggy-Signature` |
+| `API_URL_PUBLICA` | sim em prod | `https://api.seudominio.com.br` | Monta a URL do webhook no connect token |
+| `PLUGGY_DIAS_PRIMEIRA_SYNC` | não | `365` | Dias buscados na primeira sincronização de cada conta |
+| `Q_WORKERS` / `Q_POLL` / `Q_TIMEOUT` | não | `1` / `5` / `600` | Worker da fila: processos, intervalo de polling (s), tempo máximo de tarefa (s) |
 
 ### `DATABASE_URL` do Supabase
 
@@ -217,7 +280,37 @@ GUNICORN_WORKERS=3
 DB_CONN_MAX_AGE=60
 ```
 
+Para os bancos (Pluggy), acrescente:
+
+```env
+PLUGGY_CLIENT_ID=<Dashboard da Pluggy>
+PLUGGY_CLIENT_SECRET=<Dashboard da Pluggy>
+PLUGGY_CLIENT_SECRET_CRIADO_EM=AAAA-MM-DD
+PLUGGY_WEBHOOK_SECRET=<token_urlsafe(48)>
+PLUGGY_WEBHOOK_SIGNING_SECRET=whsec_...
+API_URL_PUBLICA=https://api.seudominio.com.br
+```
+
 O restante tem padrão seguro em `config/settings/prod.py`.
+
+### Worker da fila (django-q2)
+
+As sincronizações e a rotina diária rodam num **segundo serviço**, com a mesma imagem. A fila usa o próprio Postgres como broker (tabelas `django_q_*`, com RLS), sem Redis.
+
+1. No projeto do Easypanel: *+ Service* → **App** → nome `worker`, com a mesma fonte (GitHub, `main`) e o mesmo build (**Dockerfile**).
+2. Em *Deploy* → **Command**, coloque `python manage.py qcluster`.
+3. Em *Environment*, copie as mesmas variáveis da API e acrescente `RODAR_MIGRATIONS=false` (quem migra é a API).
+4. Não precisa de domínio nem de porta. Deixe o Auto Deploy desligado, como na API.
+
+**Conexões com o banco** (Session pooler do Supabase), por padrão:
+
+| Processo | Conexões |
+|---|---|
+| API: gunicorn (`GUNICORN_WORKERS=3` × 1 thread) | até 3 |
+| Worker: sentinela/agendador + pusher + monitor + `Q_WORKERS=1` | cerca de 4 |
+| **Total** | **cerca de 7** (mais 1 rápida durante o `migrate` do deploy) |
+
+Com o polling a cada 5 s (`Q_POLL`), o worker faz uma consulta leve na fila a cada 5 segundos. As conexões são reaproveitadas (`DB_CONN_MAX_AGE=60`, com health check). Confira o limite do seu plano em Supabase → *Database* → *Connection pooling* (*Pool Size*). Se faltar conexão, reduza `GUNICORN_WORKERS` antes de mexer no worker.
 
 O Swagger em produção (`/api/docs/`) exige login: entre primeiro em `/admin/` e depois abra `/api/docs/`.
 
@@ -259,7 +352,9 @@ apps/
   financas/   Categorias, contas, transações, regras, recorrências, ocorrências, orçamentos
     services/   Regras de negócio (transacoes, regras, ocorrencias, casamento, categorias)
   dashboard/  Leitura agregada (resumo e evolução), sem models
-  (bancos/)   Reservado para a integração Pluggy (fase 2)
+  bancos/     Integração Pluggy (Meu Pluggy): conexões, sincronização, webhook, fila
+    pluggy/     Cliente HTTP da API da Pluggy (httpx)
+    services/   sincronizar, conexoes, categorias, conversao, webhook, segredo
 config/
   settings/   base.py, dev.py, prod.py, test.py
   api_v1.py   Rotas /api/v1/

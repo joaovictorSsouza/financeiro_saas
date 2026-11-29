@@ -41,5 +41,20 @@ services:
       postgres:
         condition: service_healthy
 
+  # Worker da fila (django-q2): mesma imagem, comando qcluster. Quem migra é o `api`.
+  worker:
+    profiles: ["api"]
+    build: .
+    env_file: .env
+    command: ["python", "manage.py", "qcluster"]
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      DATABASE_URL: postgres://${POSTGRES_USER:-financeiro}:${POSTGRES_PASSWORD:-financeiro}@postgres:5432/${POSTGRES_DB:-financeiro}
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      RODAR_MIGRATIONS: "false"
+    depends_on:
+      api:
+        condition: service_started
+
 volumes:
   postgres_data:
