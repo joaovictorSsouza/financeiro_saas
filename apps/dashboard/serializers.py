@@ -57,6 +57,14 @@ class AlertaSerializer(serializers.Serializer):
     transacao = serializers.UUIDField(allow_null=True)
 
 
+class ConexaoBancariaSerializer(serializers.Serializer):
+    conexao = serializers.UUIDField()
+    instituicao = serializers.CharField()
+    status = serializers.CharField()
+    ultima_sincronizacao = serializers.DateTimeField(allow_null=True)
+    consentimento_expira_em = serializers.DateTimeField(allow_null=True)
+
+
 class ResumoSerializer(serializers.Serializer):
     mes = serializers.DateField()
     saldo_atual = serializers.IntegerField()
@@ -72,6 +80,12 @@ class ResumoSerializer(serializers.Serializer):
     orcamentos = OrcamentoResumoSerializer(many=True)
     maiores_gastos = MaiorGastoSerializer(many=True)
     alertas = AlertaSerializer(many=True)
+    ultima_sincronizacao = serializers.DateTimeField(
+        allow_null=True,
+        help_text="Sincronização mais antiga entre os bancos conectados (nulo se não há banco "
+        "ou algum nunca sincronizou).",
+    )
+    conexoes_bancarias = ConexaoBancariaSerializer(many=True)
 
 
 class EvolucaoMesSerializer(serializers.Serializer):
