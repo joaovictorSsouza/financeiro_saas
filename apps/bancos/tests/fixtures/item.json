@@ -1,0 +1,19 @@
+{
+  "id": "7a1b3c5d-0000-4000-8000-000000000001",
+  "connector": {
+    "id": 200,
+    "name": "Meu Pluggy",
+    "type": "PERSONAL_BANK",
+    "isOpenFinance": true
+  },
+  "createdAt": "2026-11-01T10:00:00.000Z",
+  "updatedAt": "2026-11-20T06:00:00.000Z",
+  "status": "UPDATED",
+  "executionStatus": "SUCCESS",
+  "lastUpdatedAt": "2026-11-20T06:00:00.000Z",
+  "webhookUrl": null,
+  "error": null,
+  "clientUserId": null,
+  "consentExpiresAt": "2027-11-01T10:00:00.000Z",
+  "nextAutoSyncAt": null
+}

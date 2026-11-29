@@ -15,3 +15,14 @@ STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
 }
+
+# Pluggy: valores fictícios. Os testes nunca chamam a Pluggy de verdade (respx/fakes) e
+# nunca usam as credenciais do .env.
+PLUGGY_CLIENT_ID = "client-id-de-teste"
+PLUGGY_CLIENT_SECRET = "client-secret-de-teste"  # noqa: S105
+PLUGGY_API_URL = "https://api.pluggy.teste"
+PLUGGY_CLIENT_SECRET_CRIADO_EM = None
+PLUGGY_WEBHOOK_SECRET = "segredo-do-webhook-de-teste-com-tamanho-suficiente"  # noqa: S105
+PLUGGY_WEBHOOK_SIGNING_SECRET = ""
+API_URL_PUBLICA = "https://api.exemplo.com"
+PLUGGY_DIAS_PRIMEIRA_SYNC = 365

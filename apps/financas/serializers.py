@@ -55,11 +55,11 @@ class ContaFinanceiraSerializer(serializers.ModelSerializer):
             "limite_centavos",
             "ativa",
             "manual",
-            "conexao_pluggy_id",
+            "conexao_pluggy",
             "pluggy_account_id",
         )
-        # Os campos da Pluggy só são preenchidos pela integração (fase 2).
-        read_only_fields = (*CAMPOS_BASE, "conexao_pluggy_id", "pluggy_account_id")
+        # Os campos da Pluggy só são preenchidos pela integração (app `bancos`).
+        read_only_fields = (*CAMPOS_BASE, "conexao_pluggy", "pluggy_account_id")
 
     def validate_saldo_centavos(self, valor):
         if self.instance and not self.instance.manual and valor != self.instance.saldo_centavos:
@@ -139,9 +139,12 @@ class TransacaoSerializer(serializers.ModelSerializer):
             "categoria_definida_manualmente",
             "origem",
             "pluggy_transaction_id",
+            "status",
+            "removida_na_origem_em",
             "parcela_atual",
             "total_parcelas",
             "ignorada",
+            "ignorada_definida_manualmente",
             "observacao",
             "estorno",
             "transacao_pai",
@@ -155,6 +158,9 @@ class TransacaoSerializer(serializers.ModelSerializer):
             "categoria_definida_manualmente",
             "origem",
             "pluggy_transaction_id",
+            "status",
+            "removida_na_origem_em",
+            "ignorada_definida_manualmente",
             "transacao_pai",
             "dividida",
         )

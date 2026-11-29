@@ -36,6 +36,7 @@ class ContaFinanceiraAdmin(AdminDoUsuario):
     list_display = ("nome", "tipo", "instituicao", "saldo_centavos", "ativa", "usuario")
     list_filter = ("usuario", "tipo", "ativa")
     search_fields = ("nome", "instituicao", "pluggy_account_id")
+    raw_id_fields = ("conexao_pluggy",)
 
 
 @admin.register(Transacao)
@@ -43,7 +44,7 @@ class TransacaoAdmin(AdminDoUsuario):
     """Salvar e apagar passam pelos serviços para manter o saldo das contas manuais."""
 
     list_display = ("data", "descricao", "valor_centavos", "tipo", "categoria", "conta", "usuario")
-    list_filter = ("usuario", "tipo", "origem", "ignorada", "dividida", "conta__tipo")
+    list_filter = ("usuario", "tipo", "origem", "status", "ignorada", "dividida", "conta__tipo")
     search_fields = ("descricao", "descricao_original", "pluggy_transaction_id")
     date_hierarchy = "data"
     list_select_related = ("usuario", "categoria", "conta")

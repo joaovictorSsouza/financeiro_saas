@@ -1,0 +1,21 @@
+{
+  "page": 1,
+  "total": 14,
+  "totalPages": 1,
+  "results": [
+    {"id": "01000000", "description": "Income", "descriptionTranslated": "Renda"},
+    {"id": "01010000", "description": "Salary", "descriptionTranslated": "Salário", "parentId": "01000000", "parentDescription": "Income"},
+    {"id": "04000000", "description": "Same person transfer", "descriptionTranslated": "Transferência mesma titularidade"},
+    {"id": "05000000", "description": "Transfers", "descriptionTranslated": "Transferências"},
+    {"id": "05080000", "description": "Transfer - TED", "descriptionTranslated": "Transferencia - TED", "parentId": "05000000", "parentDescription": "Transfers"},
+    {"id": "05100000", "description": "Credit card payment", "descriptionTranslated": "Pagamento de cartão de crédito", "parentId": "05000000", "parentDescription": "Transfers"},
+    {"id": "07000000", "description": "Food and drinks", "descriptionTranslated": "Alimentação"},
+    {"id": "07010000", "description": "Groceries", "descriptionTranslated": "Supermercado", "parentId": "07000000", "parentDescription": "Food and drinks"},
+    {"id": "08000000", "description": "Shopping", "descriptionTranslated": "Compras"},
+    {"id": "08020000", "description": "Online shopping", "descriptionTranslated": "Compras online", "parentId": "08000000", "parentDescription": "Shopping"},
+    {"id": "11000000", "description": "Digital services", "descriptionTranslated": "Serviços digitais"},
+    {"id": "11010000", "description": "Video streaming", "descriptionTranslated": "Streaming de vídeo", "parentId": "11000000", "parentDescription": "Digital services"},
+    {"id": "19000000", "description": "Transportation", "descriptionTranslated": "Transporte"},
+    {"id": "19050000", "description": "Taxi and ride-hailing", "descriptionTranslated": "Táxi e transporte privado urbano", "parentId": "19000000", "parentDescription": "Transportation"}
+  ]
+}
