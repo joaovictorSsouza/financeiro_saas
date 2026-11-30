@@ -1,0 +1,238 @@
+import { Wallet } from 'lucide-react';
+import { useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
+
+import { useContas, type Conta } from '@/api/consultas';
+import { mensagemAmigavel } from '@/api/erros';
+import { useApagarTransacao, useCriarTransacao } from '@/api/mutacoes';
+import { useAvisar } from '@/estado/contextoAvisos';
+import { useMapaCategorias } from '@/estado/useMapaCategorias';
+import type { MapaCategorias } from '@/lib/categorias';
+import { contaPadrao, contasAtivas, gravarUltimaConta } from '@/lib/contas';
+import { hojeISO } from '@/lib/datas';
+import { formatarCentavos } from '@/lib/dinheiro';
+import { BotaoLink, Botao } from '@/ui/Botao';
+import { CampoValor } from '@/ui/CampoValor';
+import { GradeCategorias } from '@/ui/Categorias';
+import { Carregando, Erro, Vazio } from '@/ui/Estados';
+import { EntradaLinha, GrupoCampos, Linha, SelecaoLinha } from '@/ui/Formulario';
+import { Segmentado } from '@/ui/Segmentado';
+
+type Tipo = 'saida' | 'entrada';
+
+/**
+ * Lançamento rápido (botão "+"), como em docs/design/telas/Lancamento.dc.html. Depois de
+ * digitar o valor, são 2 toques: a categoria e "Salvar". Data (hoje) e conta (a última
+ * usada) já vêm preenchidas.
+ */
+export function Lancamento() {
+  const navegar = useNavigate();
+  const local = useLocation();
+  const contas = useContas();
+  const categorias = useMapaCategorias();
+
+  // Abriu direto nesta rota (sem histórico no app): "Cancelar" volta para o início.
+  const voltar = () => void (local.key === 'default' ? navegar('/') : navegar(-1));
+
+  let conteudo;
+  if (contas.isError || categorias.isError) {
+    conteudo = (
+      <Erro
+        erro={contas.error ?? categorias.error}
+        aoTentarDeNovo={() => {
+          void contas.refetch();
+          void categorias.refetch();
+        }}
+      />
+    );
+  } else if (!contas.isSuccess || !categorias.isSuccess) {
+    conteudo = <Carregando linhas={3} />;
+  } else if (contasAtivas(contas.data).length === 0) {
+    conteudo = (
+      <Vazio
+        icone={<Wallet className="size-6" />}
+        titulo="Cadastre uma conta primeiro"
+        descricao="O lançamento precisa de uma conta (corrente, carteira, cartão...)."
+        acao={
+          <BotaoLink to="/ajustes/contas" larguraTotal>
+            Minhas contas
+          </BotaoLink>
+        }
+      />
+    );
+  } else {
+    conteudo = <FormLancamento contas={contas.data} mapa={categorias.mapa} aoConcluir={voltar} />;
+  }
+
+  return (
+    <div className="min-h-dvh bg-sobreposicao pt-[max(env(safe-area-inset-top),16px)]">
+      <div className="mx-auto mt-2 flex min-h-[calc(100dvh-max(env(safe-area-inset-top),16px)-8px)] w-full max-w-xl flex-col gap-4 rounded-t-sheet bg-cartao px-5 pt-2.5 pb-safe">
+        <span aria-hidden className="h-[5px] w-10 self-center rounded-full bg-borda-forte" />
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center">
+          <button
+            type="button"
+            onClick={voltar}
+            className="inline-flex min-h-11 items-center justify-self-start text-[15px] text-secundario"
+          >
+            Cancelar
+          </button>
+          <h1 className="text-base font-semibold">Novo lançamento</h1>
+          <span />
+        </div>
+        {conteudo}
+      </div>
+    </div>
+  );
+}
+
+function FormLancamento({
+  contas,
+  mapa,
+  aoConcluir,
+}: {
+  contas: Conta[];
+  mapa: MapaCategorias;
+  aoConcluir: () => void;
+}) {
+  const [parametros] = useSearchParams();
+  const criar = useCriarTransacao();
+  const apagar = useApagarTransacao();
+  const avisar = useAvisar();
+  const [tipo, setTipo] = useState<Tipo>(
+    parametros.get('tipo') === 'entrada' ? 'entrada' : 'saida',
+  );
+  const [valor, setValor] = useState<number | null>(null);
+  const [categoria, setCategoria] = useState<string | null>(null);
+  const [descricao, setDescricao] = useState('');
+  const [data, setData] = useState(hojeISO);
+  const [conta, setConta] = useState(() => contaPadrao(contas) ?? '');
+  const [erro, setErro] = useState<string | null>(null);
+
+  const gasto = tipo === 'saida';
+  const nomeCategoria = mapa.buscar(categoria)?.nome;
+  const podeSalvar = valor !== null && valor > 0 && conta !== '' && data !== '';
+
+  const trocarTipo = (novo: Tipo) => {
+    setTipo(novo);
+    setCategoria(null); // categorias de gasto e de receita são diferentes
+  };
+
+  const salvar = async () => {
+    if (!podeSalvar) return;
+    setErro(null);
+    try {
+      const criada = await criar.mutateAsync({
+        tipo,
+        valor_centavos: valor,
+        categoria,
+        conta,
+        data,
+        descricao: descricao.trim() || nomeCategoria || (gasto ? 'Gasto' : 'Receita'),
+      });
+      gravarUltimaConta(conta);
+      avisar({
+        mensagem: `${gasto ? 'Gasto' : 'Receita'} de ${formatarCentavos(valor)} salvo.`,
+        acao: {
+          rotulo: 'Desfazer',
+          aoTocar: () =>
+            apagar.mutate(criada.id, {
+              onSuccess: () => avisar({ mensagem: 'Lançamento desfeito.' }),
+              onError: (e) => avisar({ mensagem: mensagemAmigavel(e), tom: 'erro' }),
+            }),
+        },
+      });
+      aoConcluir();
+    } catch (e) {
+      setErro(mensagemAmigavel(e));
+    }
+  };
+
+  return (
+    <form
+      noValidate
+      onSubmit={(evento) => {
+        evento.preventDefault();
+        void salvar();
+      }}
+      className="flex flex-1 flex-col gap-[18px]"
+    >
+      <Segmentado
+        rotulo="Tipo de lançamento"
+        fundo="fundo"
+        valor={tipo}
+        aoMudar={trocarTipo}
+        opcoes={[
+          { valor: 'saida', rotulo: 'Gasto', tom: 'despesa' },
+          { valor: 'entrada', rotulo: 'Receita', tom: 'destaque' },
+        ]}
+      />
+
+      {/* O foco no valor abre o teclado numérico assim que o painel abre. */}
+      <CampoValor valor={valor} aoMudar={setValor} autoFocus />
+
+      <div className="flex flex-col gap-2.5">
+        <span className="text-[13px] text-secundario">Categoria</span>
+        <GradeCategorias
+          mapa={mapa}
+          tipo={gasto ? 'gasto' : 'receita'}
+          selecionada={categoria}
+          aoEscolher={setCategoria}
+        />
+      </div>
+
+      <GrupoCampos>
+        <Linha rotulo="Descrição">
+          {(id) => (
+            <EntradaLinha
+              id={id}
+              value={descricao}
+              maxLength={255}
+              placeholder={nomeCategoria ?? 'Opcional'}
+              autoComplete="off"
+              enterKeyHint="done"
+              onChange={(e) => setDescricao(e.target.value)}
+            />
+          )}
+        </Linha>
+        <Linha rotulo="Data">
+          {(id) => (
+            <EntradaLinha
+              id={id}
+              type="date"
+              value={data}
+              max="9999-12-31"
+              onChange={(e) => setData(e.target.value)}
+            />
+          )}
+        </Linha>
+        <Linha rotulo={gasto ? 'Pago com' : 'Recebido em'}>
+          {(id) => (
+            <SelecaoLinha id={id} value={conta} onChange={(e) => setConta(e.target.value)}>
+              {contasAtivas(contas).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nome}
+                </option>
+              ))}
+            </SelecaoLinha>
+          )}
+        </Linha>
+      </GrupoCampos>
+
+      {erro && (
+        <p role="alert" className="rounded-campo bg-despesa/15 px-4 py-3 text-sm text-despesa">
+          {erro}
+        </p>
+      )}
+
+      <Botao
+        type="submit"
+        larguraTotal
+        className="mt-auto"
+        disabled={!podeSalvar}
+        carregando={criar.isPending}
+      >
+        {gasto ? 'Salvar gasto' : 'Salvar receita'}
+      </Botao>
+    </form>
+  );
+}

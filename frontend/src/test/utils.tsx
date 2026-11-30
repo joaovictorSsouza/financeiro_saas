@@ -4,6 +4,8 @@ import type { ReactElement } from 'react';
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
 
 import { ContextoAutenticacao, type ContextoAuth } from '@/auth/contexto';
+import { ProvedorAvisos } from '@/estado/ProvedorAvisos';
+import { ProvedorMes } from '@/estado/mes';
 
 export function authFalsa(parcial: Partial<ContextoAuth> = {}): ContextoAuth {
   return {
@@ -15,17 +17,23 @@ export function authFalsa(parcial: Partial<ContextoAuth> = {}): ContextoAuth {
   };
 }
 
-/** Renderiza rotas com router em memória, QueryClient novo e auth falsa. */
+/** Renderiza rotas com router em memória, QueryClient novo, auth falsa, mês e avisos. */
 export function renderizarRotas(
   rotas: RouteObject[],
   { inicial = '/', auth = authFalsa() }: { inicial?: string; auth?: ContextoAuth } = {},
 ) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   const router = createMemoryRouter(rotas, { initialEntries: [inicial] });
   const resultado = render(
     <QueryClientProvider client={queryClient}>
       <ContextoAutenticacao value={auth}>
-        <RouterProvider router={router} />
+        <ProvedorMes>
+          <ProvedorAvisos>
+            <RouterProvider router={router} />
+          </ProvedorAvisos>
+        </ProvedorMes>
       </ContextoAutenticacao>
     </QueryClientProvider>,
   );

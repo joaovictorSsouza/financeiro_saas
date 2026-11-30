@@ -1,11 +1,17 @@
 import { Outlet } from 'react-router';
 
+import { useCategorias, useContas } from '@/api/consultas';
+
 import { BannerOffline } from '@/pwa/BannerOffline';
 
 import { BarraInferior } from './BarraInferior';
 
 /** Telas logadas: conteúdo rolável + barra inferior fixa com as 5 abas. */
 export function LayoutApp() {
+  // Pré-carrega o que o lançamento rápido usa: ao tocar no "+", o formulário abre pronto e
+  // o foco cai no valor no mesmo toque (no iPhone, só assim o teclado abre sozinho).
+  useContas();
+  useCategorias();
   return (
     <div className="min-h-dvh">
       <BannerOffline />

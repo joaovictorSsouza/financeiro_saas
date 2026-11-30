@@ -3,7 +3,9 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 
 import { ProvedorAuth } from '@/auth/ProvedorAuth';
 import { RotaProtegida, RotaPublica } from '@/auth/Rotas';
+import { ProvedorAvisos } from '@/estado/ProvedorAvisos';
 import { ProvedorMes } from '@/estado/mes';
+import { ExigeContas } from '@/layout/ExigeContas';
 import { LayoutApp } from '@/layout/LayoutApp';
 import { criarQueryClient } from '@/lib/queryClient';
 import { AvisoAtualizacao } from '@/pwa/AvisoAtualizacao';
@@ -11,13 +13,16 @@ import { Ajustes } from '@/telas/Ajustes';
 import { Analises } from '@/telas/Analises';
 import { Login } from '@/telas/auth/Login';
 import { Registro } from '@/telas/auth/Registro';
-import { ContasDoMes } from '@/telas/ContasDoMes';
+import { PassoContas } from '@/telas/boas-vindas/PassoContas';
+import { PassoFixas } from '@/telas/boas-vindas/PassoFixas';
+import { MinhasContas } from '@/telas/contas/MinhasContas';
+import { ContasDoMes } from '@/telas/contas-do-mes/ContasDoMes';
+import { ContasFixas } from '@/telas/contas-do-mes/ContasFixas';
 import { ErroInesperado } from '@/telas/ErroInesperado';
-import { Inicio } from '@/telas/Inicio';
-import { Lancamento } from '@/telas/Lancamento';
-import { MinhasContas } from '@/telas/MinhasContas';
+import { Inicio } from '@/telas/inicio/Inicio';
+import { Lancamento } from '@/telas/lancamento/Lancamento';
 import { NaoEncontrada } from '@/telas/NaoEncontrada';
-import { Transacoes } from '@/telas/Transacoes';
+import { Transacoes } from '@/telas/transacoes/Transacoes';
 
 const router = createBrowserRouter([
   {
@@ -33,16 +38,26 @@ const router = createBrowserRouter([
       {
         element: <RotaProtegida />,
         children: [
+          // Primeiro acesso: fora do layout com abas.
+          { path: '/boas-vindas', element: <PassoContas /> },
+          { path: '/boas-vindas/fixas', element: <PassoFixas /> },
           {
-            element: <LayoutApp />,
+            element: <ExigeContas />,
             children: [
-              { index: true, element: <Inicio /> },
-              { path: '/transacoes', element: <Transacoes /> },
+              // Lançamento rápido: tela cheia, sem a barra inferior.
               { path: '/lancamento', element: <Lancamento /> },
-              { path: '/contas', element: <ContasDoMes /> },
-              { path: '/analises', element: <Analises /> },
-              { path: '/ajustes', element: <Ajustes /> },
-              { path: '/ajustes/contas', element: <MinhasContas /> },
+              {
+                element: <LayoutApp />,
+                children: [
+                  { index: true, element: <Inicio /> },
+                  { path: '/transacoes', element: <Transacoes /> },
+                  { path: '/contas', element: <ContasDoMes /> },
+                  { path: '/contas/fixas', element: <ContasFixas /> },
+                  { path: '/analises', element: <Analises /> },
+                  { path: '/ajustes', element: <Ajustes /> },
+                  { path: '/ajustes/contas', element: <MinhasContas /> },
+                ],
+              },
             ],
           },
         ],
@@ -59,8 +74,10 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <ProvedorAuth>
         <ProvedorMes>
-          <RouterProvider router={router} />
-          <AvisoAtualizacao />
+          <ProvedorAvisos>
+            <RouterProvider router={router} />
+            <AvisoAtualizacao />
+          </ProvedorAvisos>
         </ProvedorMes>
       </ProvedorAuth>
     </QueryClientProvider>

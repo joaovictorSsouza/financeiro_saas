@@ -133,13 +133,41 @@ PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com
   - `vite-plugin-pwa` (generateSW) com `registerType: 'prompt'`: o aviso "Nova versão disponível" fica em `src/pwa/AvisoAtualizacao.tsx`, e o app procura atualização ao voltar para o primeiro plano.
   - O precache é **só do shell**. Respostas da API nunca passam pelo service worker; o `navigateFallback` ignora `/api`, `/admin`, `/static` e `/versao.json`.
   - Os ícones são gerados de `public/icone.svg` com `pnpm gen:icones` e versionados.
-- **Testes:** Vitest + Testing Library (`src/**/*.test.ts(x)`, helpers em `src/test/utils.tsx`). Utilitário novo vem com teste; tela nova com teste de comportamento. Lint com ESLint (typescript-eslint strict type-checked, `--max-warnings 0`) + Prettier (100 colunas).
+- **Testes:** Vitest + Testing Library (`src/**/*.test.ts(x)`). Utilitário novo vem com teste; tela nova vem com teste de comportamento.
+  - **Helpers:** `src/test/utils.tsx` tem `renderizarRotas`, com router em memória, QueryClient, auth falsa, mês e avisos.
+  - **API falsa:** `src/test/apiFalsa.ts` troca o `fetch` por rotas do tipo `'PATCH /api/v1/transacoes/:id/'`, registra as chamadas e usa `RespostaFalsa` para os erros. As fixtures ficam em `src/test/fixtures.ts`.
+  - **"Hoje" é fixo** em 27/11/2026 às 10h (`vi.useFakeTimers({ toFake: ['Date'] })` no `setup.ts`).
+  - **Dinheiro formatado tem espaço não separável:** nas asserções, use regex com `\s` (ex.: `/R\$\s32,50/`) e nunca um `\u00a0` literal. Lint com ESLint (typescript-eslint strict type-checked, `--max-warnings 0`) + Prettier (100 colunas).
 - **Organização:** `src/api`, `src/auth`, `src/estado`, `src/lib`, `src/ui`, `src/layout`, `src/pwa`, `src/telas`. Nomes em português sem acentos. Arquivos de componente exportam só componentes (regra do react-refresh): contextos e funções ficam em `.ts` separado.
 - **Navegação:** a barra inferior tem 5 abas: Início (`/`), Transações (`/transacoes`), "+" (`/lancamento`), Contas do mês (`/contas`) e Análises (`/analises`). As contas manuais (corrente, poupança, cartão, carteira) ficam em Ajustes → Minhas contas (`/ajustes/contas`), no lugar da tela "Contas conectadas" do design.
+- **Telas e decisões (PR B):**
+  - **Primeiro acesso:** sem nenhuma conta, `ExigeContas` leva a `/boas-vindas` (contas manuais com saldo inicial) e depois a `/boas-vindas/fixas` (salário e contas fixas, que dá para pular).
+  - **Cartão manual:** o usuário informa a **fatura em aberto** (positiva), e o app grava `saldo_centavos` **negativo**, porque cada gasto no cartão é uma saída que diminui o saldo. Exibição: fatura = `-saldo`, disponível = `limite + saldo` (`lib/contas.ts`).
+  - **Lançamento rápido** (`/lancamento`, tela cheia sem a barra):
+    - Depois do valor são 2 toques: categoria e "Salvar".
+    - A data padrão é hoje. A conta padrão é a última usada (`localStorage`); sem ela, a primeira ativa que não é cartão.
+    - Sem descrição, usa o nome da categoria.
+    - O aviso de sucesso tem "Desfazer".
+    - `LayoutApp` pré-carrega contas e categorias, para o formulário abrir pronto e o foco no valor abrir o teclado no mesmo toque.
+  - **Transações:** os filtros ficam na URL (`?categoria=`, `?conta=`, `?sem_categoria=1`, `?busca=`, `?editar=<id>`); o dashboard e os alertas usam esses links. A edição manda no PATCH **só os campos alterados**, para não marcar categoria manual à toa. Depois de trocar a categoria, a `sugestao_regra` vira um aviso com "Criar regra" (`POST /regras/`).
+  - **Contas do mês:**
+    - **Marcar como paga, por padrão, lança o pagamento** (cria a transação na conta padrão da recorrência ou na última usada) e chama `marcar-paga` com o `transacao` criado. Desligando "Lançar o pagamento", só marca.
+    - **Desmarcar** oferece apagar o lançamento vinculado: primeiro `desmarcar` (desliga o casamento automático), depois apaga.
+    - Receita atrasada mostra só "previsto dd/mm", sem destaque de urgência.
+    - O cadastro de recorrências fica no "+" do topo; a lista completa fica em `/contas/fixas`.
+  - **Dashboard:**
+    - Os alertas da Pluggy (`conexao_com_problema`, `consentimento_vencendo`, `pluggy_segredo_*`) e a última sincronização não aparecem.
+    - Em mês passado (`saldo_previsto_fim_mes` nulo), o destaque é o resultado do mês.
+    - A rosca agrupa a partir da 6ª categoria em "Outros".
+  - **Cores das categorias:** a paleta do design, pelo **nome da categoria raiz** (`lib/categorias.ts`). A cor salva na API é ignorada no app, e a subcategoria herda a cor da pai.
+  - **Ícones das categorias:** por nome, como no design; senão, pelo SF Symbol do campo `icone`.
+  - **`Sheet`:** o evento `close` do `<dialog>` chega assíncrono. Os fechamentos programáticos são contados para não fecharem um painel reaberto logo em seguida (há teste).
 - **Roadmap:**
-  - PR A: fundação (projeto, PWA, design system, login/registro, layout, Docker/nginx, CI/CD).
-  - PR B: telas diárias (primeiro acesso com contas manuais e recorrências, Minhas contas, lançamento rápido, transações, Contas do mês com recorrências, dashboard). Gráficos em **SVG próprio** (sem Recharts).
-  - PR C: Análises, orçamentos, categorias e regras.
+  - PR A (feito): fundação.
+  - PR B (feito): telas diárias, com gráficos em **SVG próprio** (sem Recharts).
+  - PR C: Análises, orçamentos, categorias e regras. Também entram:
+    - **"Pagar fatura" no cartão:** o usuário escolhe a conta de origem e o valor (padrão: a fatura em aberto). O app cria de uma vez a **saída na conta de origem** e a **entrada no cartão**, as duas com `ignorada=True` (transferência entre contas próprias). Assim os saldos se movem sem contar como despesa nem como receita.
+    - **Cores das categorias:** usar a `cor` salva no backend quando existir, e a paleta do design (`lib/categorias.ts`) só como alternativa. Hoje vale a paleta do design para todas (decisão do PR B, provisória).
 - **Dev local:** `make front-dev` (Vite em :5173, com proxy de `/api`, `/admin` e `/static` para `localhost:8000`). `make up-api` sobe também o serviço `front` (imagem nginx de produção) em :8080.
 - **Deploy:**
   - Serviço próprio no Easypanel (Build Path `/frontend`, Dockerfile, porta **8080**, `nginxinc/nginx-unprivileged`).
