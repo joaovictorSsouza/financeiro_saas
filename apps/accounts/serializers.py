@@ -1,5 +1,6 @@
 from django.contrib.auth import authenticate, password_validation
 from django.core.exceptions import ValidationError as DjangoValidationError
+from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.tokens import RefreshToken, TokenError
@@ -85,3 +86,20 @@ class MeSerializer(serializers.ModelSerializer):
         model = Usuario
         fields = ("id", "email", "nome", "criado_em", "last_login", "pode_conectar_banco")
         read_only_fields = ("id", "email", "criado_em", "last_login", "pode_conectar_banco")
+
+
+@extend_schema_serializer(component_name="TokenRefresh")
+class RenovacaoSerializer(serializers.Serializer):
+    """Mesmo contrato do `TokenRefreshSerializer` do simplejwt, com menos idas ao banco
+    (`services.renovar_tokens`)."""
+
+    refresh = serializers.CharField()
+    access = serializers.CharField(read_only=True)
+
+    def validate(self, attrs):
+        try:
+            return services.renovar_tokens(attrs["refresh"])
+        except services.SessaoInvalida as erro:
+            raise AuthenticationFailed(
+                "Nenhuma conta ativa encontrada para este token.", "no_active_account"
+            ) from erro

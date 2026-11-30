@@ -1,9 +1,10 @@
-from drf_spectacular.utils import extend_schema, inline_serializer
+from drf_spectacular.utils import extend_schema, extend_schema_view, inline_serializer
 from rest_framework import generics, serializers, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+from rest_framework_simplejwt.views import TokenRefreshView
 
 from . import services
 from .serializers import (
@@ -11,6 +12,7 @@ from .serializers import (
     LogoutSerializer,
     MeSerializer,
     RegistroSerializer,
+    RenovacaoSerializer,
     TokensSerializer,
     UsuarioSerializer,
 )
@@ -65,6 +67,13 @@ class LoginView(ViewPublica):
         serializer = LoginSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         return Response(services.gerar_tokens(serializer.validated_data["usuario"]))
+
+
+@extend_schema_view(post=extend_schema(tags=["auth"]))
+class RefreshView(TokenRefreshView):
+    """Troca o refresh por um par novo. O refresh usado vai para a blacklist (uso único)."""
+
+    serializer_class = RenovacaoSerializer
 
 
 class LogoutView(APIView):

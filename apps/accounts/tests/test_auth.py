@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 from django.utils import timezone
-from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.accounts.models import Convite, Usuario
@@ -173,6 +173,52 @@ def test_refresh_de_usuario_desativado_falha(api_client):
     usuario.is_active = False
     usuario.save()
     assert api_client.post(REFRESH, {"refresh": refresh}).status_code == 401
+
+
+def test_refresh_novo_funciona_e_vale_para_a_api(api_client):
+    usuario = UsuarioFactory()
+    corpo = api_client.post(REFRESH, {"refresh": str(RefreshToken.for_user(usuario))}).json()
+    assert RefreshToken(corpo["refresh"])["user_id"] == str(usuario.pk)
+    assert api_client.post(REFRESH, {"refresh": corpo["refresh"]}).status_code == 200
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {corpo['access']}")
+    assert api_client.get("/api/v1/me/").status_code == 200
+
+
+def test_refresh_faz_3_queries_e_nao_mexe_no_last_login(api_client, django_assert_num_queries):
+    usuario = UsuarioFactory()
+    refresh = str(RefreshToken.for_user(usuario))
+    Usuario.objects.filter(pk=usuario.pk).update(last_login=None)
+    # SELECT (emitido + usuário + blacklist), INSERT na blacklist, INSERT do novo.
+    with django_assert_num_queries(3):
+        assert api_client.post(REFRESH, {"refresh": refresh}).status_code == 200
+    usuario.refresh_from_db()
+    assert usuario.last_login is None
+
+
+def test_refresh_sem_registro_de_emissao_falha(api_client):
+    usuario = UsuarioFactory()
+    refresh = RefreshToken.for_user(usuario)
+    OutstandingToken.objects.filter(jti=refresh["jti"]).delete()
+    assert api_client.post(REFRESH, {"refresh": str(refresh)}).status_code == 401
+
+
+def test_refresh_disputado_so_vale_uma_vez(api_client):
+    """Duas renovações simultâneas passam pelo SELECT; só a primeira grava a blacklist."""
+    from apps.accounts import services
+
+    usuario = UsuarioFactory()
+    refresh = RefreshToken.for_user(usuario)
+    emitido = OutstandingToken.objects.get(jti=refresh["jti"])
+    assert services._tomar_posse(emitido) is True
+    assert services._tomar_posse(emitido) is False
+    assert BlacklistedToken.objects.filter(token=emitido).count() == 1
+
+
+def test_refresh_lixo_ou_access_falha(api_client):
+    usuario = UsuarioFactory()
+    assert api_client.post(REFRESH, {"refresh": "lixo"}).status_code == 401
+    access = str(RefreshToken.for_user(usuario).access_token)
+    assert api_client.post(REFRESH, {"refresh": access}).status_code == 401
 
 
 # --- Logout ---------------------------------------------------------------------
