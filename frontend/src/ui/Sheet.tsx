@@ -40,11 +40,16 @@ export function Sheet({ aberto, aoFechar, titulo, children, acao, className }: S
     <dialog
       ref={ref}
       aria-label={titulo}
-      onClose={() => {
+      // "close" e "cancel" não borbulham no DOM, mas o React os propaga pela árvore de
+      // componentes: o close de um painel aninhado (ex.: o seletor de categoria dentro do
+      // formulário) chegaria aqui e fecharia este painel também. Só vale o do próprio diálogo.
+      onClose={(evento) => {
+        if (evento.target !== evento.currentTarget) return;
         if (fechamentosPendentes.current > 0) fechamentosPendentes.current -= 1;
         else aoFechar();
       }}
       onCancel={(evento) => {
+        if (evento.target !== evento.currentTarget) return;
         evento.preventDefault();
         aoFechar();
       }}

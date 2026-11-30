@@ -136,6 +136,39 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test --coverage
 
+  # Ponta a ponta: Playwright no WebKit (o motor do Safari) emulando o iPhone, com a API
+  # falsa (frontend/e2e/apiFalsa.ts). Roda o build de produção servido pelo vite preview.
+  front-e2e:
+    needs: mudancas
+    if: needs.mudancas.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Instala o WebKit e as dependências do sistema
+        run: pnpm exec playwright install --with-deps webkit
+      - run: pnpm e2e
+      - name: Guarda o relatório e os traces da falha
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7
+
   # Build do app (dentro da imagem: pnpm build) e da imagem nginx de produção.
   front-build:
     needs: mudancas
@@ -292,7 +325,7 @@ jobs:
   # Deploy do frontend: só quando frontend/ mudou, depois do CI verde. Se o backend também
   # mudou, espera o job `deploy` (API no ar e saudável) terminar antes.
   deploy-frontend:
-    needs: [mudancas, front-lint, front-test, front-build, api-schema, deploy]
+    needs: [mudancas, front-lint, front-test, front-e2e, front-build, api-schema, deploy]
     if: >-
       always() && !cancelled() &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&

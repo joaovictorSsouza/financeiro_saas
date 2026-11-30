@@ -25,6 +25,15 @@ export default tseslint.config(
         'error',
         { checksVoidReturn: { attributes: false } },
       ],
+      // Sem type, um <button> dentro de <form> envia o formulário ao ser tocado.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "JSXOpeningElement[name.name='button']:not(:has(JSXAttribute[name.name='type']))",
+          message: 'Declare o type do <button> (type="button" se ele não envia o formulário).',
+        },
+      ],
     },
   },
   {

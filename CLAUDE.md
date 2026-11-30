@@ -175,6 +175,8 @@ PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com
   - O precache é **só do shell**. Respostas da API nunca passam pelo service worker; o `navigateFallback` ignora `/api`, `/admin`, `/static` e `/versao.json`.
   - Os ícones são gerados de `public/icone.svg` com `pnpm gen:icones` e versionados.
 - **Testes:** Vitest + Testing Library (`src/**/*.test.ts(x)`). Utilitário novo vem com teste; tela nova vem com teste de comportamento.
+  - **`<dialog>` no jsdom:** o jsdom não tem `showModal()`/`close()`. Em teste que depende do evento `close` (assíncrono, como nos navegadores), use `simularDialogoNativo()` de `src/test/dialogo.ts`.
+  - **Ponta a ponta (Playwright, `frontend/e2e/`):** WebKit emulando o iPhone 15, contra o build de produção (`vite preview`) e uma **API falsa com estado** (`e2e/apiFalsa.ts`, via `page.route`; rota não prevista faz o teste falhar). Não precisa de backend. Cobre receita fixa com categoria, conta fixa, lançamento rápido e pagar fatura. Localmente: `make front-e2e`, que roda na imagem oficial do Playwright (o WebKit precisa de bibliotecas do sistema); a versão da imagem vem do `@playwright/test` instalado. No CI: job `front-e2e`, só com mudança no frontend, e o `deploy-frontend` depende dele. Fluxo crítico novo ganha um teste aqui.
   - **Helpers:** `src/test/utils.tsx` tem `renderizarRotas`, com router em memória, QueryClient, auth falsa, mês e avisos.
   - **API falsa:** `src/test/apiFalsa.ts` troca o `fetch` por rotas do tipo `'PATCH /api/v1/transacoes/:id/'`, registra as chamadas e usa `RespostaFalsa` para os erros. As fixtures ficam em `src/test/fixtures.ts`.
   - **"Hoje" é fixo** em 27/11/2026 às 10h (`vi.useFakeTimers({ toFake: ['Date'] })` no `setup.ts`).
@@ -205,6 +207,8 @@ PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com
   - **Cores das categorias:** a paleta do design, pelo **nome da categoria raiz** (`lib/categorias.ts`). A cor salva na API é ignorada no app, e a subcategoria herda a cor da pai.
   - **Ícones das categorias:** por nome, como no design; senão, pelo SF Symbol do campo `icone`.
   - **`Sheet`:** o evento `close` do `<dialog>` chega assíncrono. Os fechamentos programáticos são contados para não fecharem um painel reaberto logo em seguida (há teste).
+    - **Painel dentro de painel** (ex.: o seletor de categoria no formulário de conta fixa ou na edição de transação): `close` e `cancel` não borbulham no DOM, mas o React os propaga pela árvore de componentes. Por isso o `Sheet` só reage ao evento do próprio `<dialog>` (`target === currentTarget`); sem isso, escolher a categoria fechava também o formulário (bug do PR `fix/form-recorrencia-categoria`, há teste).
+    - **Todo `<button>` declara `type`** (`type="button"` se não envia o formulário). O ESLint falha sem ele (`no-restricted-syntax`). `Botao` e `BotaoIcone` já usam `button` por padrão.
 - **Roadmap:**
   - PR A (feito): fundação.
   - PR B (feito): telas diárias, com gráficos em **SVG próprio** (sem Recharts).
@@ -220,7 +224,7 @@ PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com
     - faz proxy de `/api/`, `/admin/` e `/static/` para `API_UPSTREAM` (`http://<projeto>_<serviço>:8000`, resolvido em runtime pelo `NGINX_RESOLVER` 127.0.0.11);
     - repassa `Host`, `X-Forwarded-For` (`$proxy_add_x_forwarded_for`) e `X-Forwarded-Proto` **vindo do Traefik** (não o `$scheme`, que é `http` e causaria loop de redirect).
   - `/versao.json` traz o `GIT_SHA` (build arg, declarado depois do build para não invalidar o cache).
-  - CD: job `deploy-frontend` (push na `main` com mudança em `frontend/`, CI do frontend verde, **depois do job `deploy` da API** quando o backend também mudou). Ele chama o segredo `EASYPANEL_FRONTEND_DEPLOY_WEBHOOK` (sem o segredo, pula com aviso) e espera `${vars.FRONTEND_URL}/versao.json` responder o SHA, por até 10 min.
+  - CD: job `deploy-frontend` (push na `main` com mudança em `frontend/`, CI do frontend verde, incluindo o `front-e2e`, **depois do job `deploy` da API** quando o backend também mudou). Ele chama o segredo `EASYPANEL_FRONTEND_DEPLOY_WEBHOOK` (sem o segredo, pula com aviso) e espera `${vars.FRONTEND_URL}/versao.json` responder o SHA, por até 10 min.
 
 ## Convenções de código
 
@@ -235,7 +239,7 @@ PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com
 - **Lint:** ruff (`make lint` / `make format`), com linha de até 100 caracteres. O pre-commit roda ruff e checks básicos.
 - **Migrations:** sempre commitadas junto com o model. O CI falha se faltar migration (`makemigrations --check`).
 - **RLS (Supabase):** toda tabela do schema `public` tem `ENABLE ROW LEVEL SECURITY` sem policies, para bloquear a Data API (PostgREST/`anon`). Isso é aplicado pelo sinal `post_migrate` em `apps/core/rls.py` a cada `migrate` e cobre tabelas novas sozinho. **Defesa extra:** no banco de produção, `anon` e `authenticated` não têm nenhuma permissão nas tabelas, sequences e funções do `public`, e os default privileges do `postgres` no `public` não concedem mais nada a eles (feito por `scripts/migrar_banco.sh`). Não conceda permissões a esses papéis. **Não crie migration para isso, não crie policies e nunca use `FORCE ROW LEVEL SECURITY`**: o Django conecta como dono das tabelas, e o RLS sem FORCE não se aplica ao dono. O teste `apps/core/tests/test_rls.py` falha se alguma tabela ficar sem RLS. Em produção, confira com `manage.py verificar_rls`. A Data API deve ficar desligada no painel do Supabase.
-- **Fluxo:** branch `feat/...` ou `fix/...` a partir da `main`, commits pequenos, PR com descrição e `make lint` + `make test` verdes (e `make front-lint` + `make front-test` quando mexer no frontend).
+- **Fluxo:** branch `feat/...` ou `fix/...` a partir da `main`, commits pequenos, PR com descrição e `make lint` + `make test` verdes (e `make front-lint` + `make front-test` + `make front-e2e` quando mexer no frontend).
 
 ## Comandos (Makefile)
 
@@ -262,5 +266,6 @@ PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com
 | `make front-install` | Dependências do frontend (`pnpm install --frozen-lockfile`) |
 | `make front-dev` | Frontend em :5173, com proxy para a API local |
 | `make front-test` / `make front-lint` | Vitest / ESLint + Prettier + `tsc` |
+| `make front-e2e [ARGS=...]` | Playwright no WebKit (iPhone), via Docker, com API falsa |
 | `make front-build` | Build de produção (`frontend/dist`) |
 | `make front-gen-api` | Regenera `frontend/src/api/schema.{yaml,d.ts}` a partir do backend |

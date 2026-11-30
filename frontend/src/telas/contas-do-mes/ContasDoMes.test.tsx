@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { apiFalsa, pagina } from '@/test/apiFalsa';
-import { CATEGORIAS, CONTAS, ocorrencia, recorrencia, transacao } from '@/test/fixtures';
+import { simularDialogoNativo } from '@/test/dialogo';
+import { categoria, CATEGORIAS, CONTAS, ocorrencia, recorrencia, transacao } from '@/test/fixtures';
 import { authFalsa, renderizarRotas } from '@/test/utils';
 
 import { ContasDoMes } from './ContasDoMes';
@@ -228,5 +229,67 @@ describe('Contas do mês', () => {
     expect(await screen.findByText('100% pago')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('radio', { name: /Pagas/ }));
     expect(await screen.findByText(/agendado 29\/11/)).toBeInTheDocument();
+  });
+
+  describe('cadastro pelo "+" (seletor de categoria dentro do painel)', () => {
+    const COM_OUTRAS = [
+      ...CATEGORIAS,
+      categoria({ id: 'cat-out', nome: 'Outras receitas', tipo: 'receita' }),
+    ];
+
+    async function abrirCadastro(tipo: 'Receita' | 'Conta a pagar') {
+      const eventos = simularDialogoNativo();
+      const chamadas = api({
+        'GET /api/v1/categorias/': () => pagina(COM_OUTRAS),
+        'POST /api/v1/recorrencias/': ({ corpo }) =>
+          recorrencia({ id: 'nova', nome: 'x', ...(corpo as object) }),
+      });
+      abrir();
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Nova conta ou receita fixa' }),
+      );
+      const painel = screen.getByRole('dialog', { name: 'Nova conta ou receita fixa' });
+      await userEvent.click(await within(painel).findByRole('radio', { name: tipo }));
+      await userEvent.click(within(painel).getByRole('button', { name: /Categoria/ }));
+      const seletor = screen.getByRole('dialog', { name: 'Categoria' });
+      return { painel, seletor, eventos, ...chamadas };
+    }
+
+    it('escolher a categoria da receita fixa não fecha o formulário', async () => {
+      const { painel, seletor, eventos, de } = await abrirCadastro('Receita');
+      await userEvent.type(within(painel).getByLabelText('Nome'), 'Salário');
+      await userEvent.click(within(seletor).getByRole('button', { name: 'Salário' }));
+      await act(() => Promise.all(eventos)); // o "close" do seletor chega depois
+
+      expect(painel).toHaveAttribute('open');
+      expect(within(painel).getByLabelText('Nome')).toHaveValue('Salário');
+      const linhaCategoria = within(painel).getByRole('button', { name: /Categoria/ });
+      expect(linhaCategoria).toHaveTextContent('Salário');
+
+      await userEvent.type(within(painel).getByLabelText('Valor previsto'), '8500');
+      await userEvent.type(within(painel).getByLabelText('Cai todo dia'), '5');
+      await userEvent.click(within(painel).getByRole('button', { name: 'Adicionar receita fixa' }));
+      await waitFor(() => expect(de('POST /api/v1/recorrencias/')).toHaveLength(1));
+      expect(de('POST /api/v1/recorrencias/')[0]!.corpo).toMatchObject({
+        tipo: 'receita',
+        categoria: 'cat-sal',
+      });
+    });
+
+    it('receita fixa só oferece categorias de receita', async () => {
+      const { seletor } = await abrirCadastro('Receita');
+      const nomes = within(seletor)
+        .getAllByRole('button', { pressed: false })
+        .map((b) => b.textContent);
+      expect(nomes).toEqual(['Salário', 'Outras receitas']);
+    });
+
+    it('conta fixa só oferece categorias de gasto', async () => {
+      const { seletor } = await abrirCadastro('Conta a pagar');
+      const nomes = within(seletor)
+        .getAllByRole('button', { pressed: false })
+        .map((b) => b.textContent);
+      expect(nomes).toEqual(['Alimentação', 'Mercado', 'Transporte', 'Moradia']);
+    });
   });
 });

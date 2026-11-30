@@ -51,7 +51,9 @@ describe('EstadoConsulta', () => {
       const [mes, setMes] = useState('nov');
       return (
         <>
-          <button onClick={() => setMes('dez')}>próximo</button>
+          <button type="button" onClick={() => setMes('dez')}>
+            próximo
+          </button>
           <TelaDoMes mes={mes} />
         </>
       );
