@@ -2,13 +2,23 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from apps.bancos.tarefas import agendar_sincronizacao_diaria
+from apps.financas.tarefas import agendar_preparo_diario
 
 
 class Command(BaseCommand):
-    help = "Cria ou corrige o agendamento diário da sincronização com a Pluggy (idempotente)."
+    help = (
+        "Cria ou corrige os agendamentos diários (sincronização com a Pluggy e preparo dos "
+        "meses). Idempotente."
+    )
 
     def handle(self, *args, **opcoes):
-        agendamento, criado = agendar_sincronizacao_diaria()
-        proxima = timezone.localtime(agendamento.next_run)
-        acao = "criado" if criado else "atualizado"
-        self.stdout.write(self.style.SUCCESS(f"Agendamento {acao}; próxima execução {proxima}."))
+        for nome, agendar in (
+            ("Sincronização Pluggy", agendar_sincronizacao_diaria),
+            ("Preparo dos meses", agendar_preparo_diario),
+        ):
+            agendamento, criado = agendar()
+            proxima = timezone.localtime(agendamento.next_run)
+            acao = "criado" if criado else "atualizado"
+            self.stdout.write(
+                self.style.SUCCESS(f"{nome}: agendamento {acao}; próxima execução {proxima}.")
+            )

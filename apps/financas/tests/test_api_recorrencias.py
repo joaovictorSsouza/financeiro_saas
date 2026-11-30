@@ -3,6 +3,7 @@ import datetime
 import pytest
 
 from apps.financas.models import Ocorrencia, Orcamento, Recorrencia
+from apps.financas.services.ocorrencias import sincronizar_recorrencia
 
 from .factories import (
     CategoriaFactory,
@@ -122,16 +123,19 @@ def test_isolamento_recorrencias(cliente_autenticado, usuario, outro_usuario):
 # --- Ocorrências ----------------------------------------------------------------
 
 
-def test_listar_gera_sempre_e_calcula_atrasada(cliente_autenticado, usuario, hoje):
+def test_listar_prepara_o_mes_e_calcula_atrasada(cliente_autenticado, usuario, hoje):
     RecorrenciaFactory(usuario=usuario, dia_do_mes=10, nome="Luz")
     resposta = cliente_autenticado.get(OCORRENCIAS, {"mes": "2026-11"})
     assert resposta.status_code == 200
     [luz] = resposta.json()["results"]
     assert (luz["nome"], luz["status"], luz["vencimento"]) == ("Luz", "atrasada", "2026-11-10")
 
-    # Gera sempre: uma recorrência nova aparece mesmo com o mês já tendo ocorrências.
-    RecorrenciaFactory(usuario=usuario, dia_do_mes=25, inicio=d(2026, 12, 1))
-    RecorrenciaFactory(usuario=usuario, dia_do_mes=25)
+    # O mês já foi preparado: a recorrência nova entra por `sincronizar_recorrencia`
+    # (o que a API e o admin chamam ao criar), não pela leitura.
+    sincronizar_recorrencia(
+        RecorrenciaFactory(usuario=usuario, dia_do_mes=25, inicio=d(2026, 12, 1))
+    )
+    sincronizar_recorrencia(RecorrenciaFactory(usuario=usuario, dia_do_mes=25))
     corpo = cliente_autenticado.get(OCORRENCIAS, {"mes": "2026-11"}).json()
     assert corpo["count"] == 2
     assert cliente_autenticado.get(OCORRENCIAS, {"status": "atrasada"}).json()["count"] == 1

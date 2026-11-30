@@ -2,13 +2,14 @@ import datetime
 
 import pytest
 
-from apps.financas.models import Ocorrencia
+from apps.financas.models import MesPreparado, Ocorrencia
 from apps.financas.services.casamento import (
     casar_ocorrencias,
     desmarcar,
     marcar_paga,
     preparar_mes,
 )
+from apps.financas.services.ocorrencias import sincronizar_recorrencia
 from apps.financas.services.transacoes import criar_transacao, excluir_transacao
 
 from .factories import (
@@ -157,14 +158,27 @@ def test_criar_transacao_casa_automaticamente_inclusive_no_mes_vizinho(usuario):
     assert (oc.status, oc.transacao) == ("prevista", None)
 
 
-def test_preparar_mes_gera_sempre_e_casa_so_na_primeira_vez(usuario):
+def test_preparar_mes_gera_e_casa_so_na_primeira_vez(usuario, django_assert_num_queries):
     RecorrenciaFactory(usuario=usuario, dia_do_mes=10, valor_previsto_centavos=10_000)
     saida(usuario, 10_000, d(2026, 11, 10))
-    preparar_mes(usuario, NOV)
+    assert preparar_mes(usuario, NOV) is True
     assert Ocorrencia.objects.get().status == "paga"
+    assert MesPreparado.objects.filter(usuario=usuario, mes_referencia=NOV).exists()
 
-    nova = RecorrenciaFactory(usuario=usuario, dia_do_mes=12, valor_previsto_centavos=5_000)
-    saida(usuario, 5_000, d(2026, 11, 12))
+    # Já preparado: a leitura é um EXISTS e não gera nem escreve nada.
+    RecorrenciaFactory(usuario=usuario, dia_do_mes=12, valor_previsto_centavos=5_000)
+    with django_assert_num_queries(1):
+        assert preparar_mes(usuario, NOV) is False
+    assert Ocorrencia.objects.count() == 1
+
+
+def test_recorrencia_nova_entra_nos_meses_ja_preparados(usuario, hoje):
+    dez = d(2026, 12, 1)
     preparar_mes(usuario, NOV)
-    oc = Ocorrencia.objects.get(recorrencia=nova)
-    assert oc.status == "prevista"  # gerou, mas o mês já tinha ocorrências: não casa aqui
+    preparar_mes(usuario, dez)
+    recorrencia = RecorrenciaFactory(usuario=usuario, dia_do_mes=12, inicio=d(2026, 10, 1))
+    sincronizar_recorrencia(recorrencia)
+    meses = set(recorrencia.ocorrencias.values_list("mes_referencia", flat=True))
+    assert meses == {NOV, dez}  # outubro não foi preparado: gera quando for lido
+    preparar_mes(usuario, d(2026, 10, 1))
+    assert recorrencia.ocorrencias.count() == 3

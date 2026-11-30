@@ -6,7 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.financas.datas import primeiro_dia
-from apps.financas.models import Ocorrencia, Recorrencia, Transacao
+from apps.financas.models import MesPreparado, Ocorrencia, Recorrencia, Transacao
 
 from .ocorrencias import gerar_ocorrencias
 
@@ -133,11 +133,32 @@ def casar_perto_de(usuario, data: datetime.date) -> int:
     return sum(casar_ocorrencias(usuario, m) for m in sorted(meses))
 
 
-def preparar_mes(usuario, mes: datetime.date) -> None:
-    """Chamado ao consultar um mês: gera sempre (idempotente) e, se o mês ainda não tinha
-    ocorrências, roda o casamento."""
-    mes = primeiro_dia(mes)
-    tinha = Ocorrencia.objects.filter(usuario=usuario, mes_referencia=mes).exists()
-    gerar_ocorrencias(usuario, mes)
-    if not tinha:
-        casar_ocorrencias(usuario, mes)
+def preparar_meses(usuario, meses) -> int:
+    """Chamado ao consultar meses. Os que ainda não foram preparados (sem o marcador
+    `MesPreparado`) recebem as ocorrências, o casamento e o marcador. Os já preparados
+    custam uma query só para todos, sem escrita: a leitura não escreve no banco. Retorna
+    quantos preparou agora.
+
+    Recorrências criadas ou editadas depois são aplicadas aos meses marcados por
+    `sincronizar_recorrencia`, e a rotina diária prepara o mês atual e o seguinte."""
+    usuario_id = getattr(usuario, "pk", usuario)
+    meses = {primeiro_dia(m) for m in meses}
+    prontos = set(
+        MesPreparado.objects.filter(usuario_id=usuario_id, mes_referencia__in=meses).values_list(
+            "mes_referencia", flat=True
+        )
+    )
+    faltam = sorted(meses - prontos)
+    for mes in faltam:
+        with transaction.atomic():
+            gerar_ocorrencias(usuario_id, mes)
+            casar_ocorrencias(usuario_id, mes)
+            MesPreparado.objects.bulk_create(
+                [MesPreparado(usuario_id=usuario_id, mes_referencia=mes)], ignore_conflicts=True
+            )
+    return len(faltam)
+
+
+def preparar_mes(usuario, mes: datetime.date) -> bool:
+    """`preparar_meses` de um mês só. Retorna se preparou agora."""
+    return preparar_meses(usuario, [mes]) == 1

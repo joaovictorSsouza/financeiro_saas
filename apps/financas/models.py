@@ -486,3 +486,32 @@ class Orcamento(ModeloBase):
 
     def __str__(self):
         return f"{self.categoria} {self.mes_referencia:%m/%Y}"
+
+
+class MesPreparado(ModeloBase):
+    """Marcador barato de "as ocorrências deste mês já foram geradas (e casadas)".
+
+    A leitura de um mês só gera se o marcador não existe (um EXISTS pela unicidade), em vez
+    de escrever no banco a cada GET. Recorrências criadas ou editadas depois são aplicadas
+    a todos os meses marcados por `sincronizar_recorrencia`.
+    """
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="meses_preparados"
+    )
+    mes_referencia = models.DateField("mês de referência")
+
+    class Meta(ModeloBase.Meta):
+        verbose_name = "mês preparado"
+        verbose_name_plural = "meses preparados"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["usuario", "mes_referencia"], name="mes_preparado_unico"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(mes_referencia__day=1), name="mes_preparado_no_dia_1"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.usuario} {self.mes_referencia:%m/%Y}"
