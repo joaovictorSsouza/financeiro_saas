@@ -347,7 +347,7 @@ iPhone ──https──▶ Traefik (Easypanel, TLS) ──▶ nginx do app :808
 6. Deixe o Auto Deploy desligado e copie o *Deployment Trigger* para o segredo `EASYPANEL_FRONTEND_DEPLOY_WEBHOOK` do GitHub. Crie a variável de repositório `FRONTEND_URL=https://app.seudominio.com.br`.
 7. Ajuste as variáveis da API (`DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DRF_NUM_PROXIES=2`, `API_URL_PUBLICA`) e faça o deploy dela.
 8. Valide: `https://app.seudominio.com.br/versao.json`, `https://app.seudominio.com.br/api/health/`, login no app e no `/admin/`.
-9. **Depois de validar, remova o domínio público do serviço da API.** Com `DRF_NUM_PROXIES=2`, o Django pega o IP do cliente na penúltima posição do `X-Forwarded-For`. Pelo domínio direto da API só há um proxy (o Traefik) na frente, então a penúltima posição é um valor que o próprio cliente manda. Assim seria possível falsificar o IP e driblar o throttling do login e do registro. Pelo nginx do app, o cabeçalho sempre chega com as duas entradas confiáveis.
+9. **Depois de validar, remova o domínio público do serviço da API.** Com `DRF_NUM_PROXIES=2`, o Django pega o IP do cliente na penúltima posição do `X-Forwarded-For`. Pelo domínio direto da API só há um proxy (o Traefik) na frente. Se ele repassar o `X-Forwarded-For` enviado pelo cliente, a penúltima posição vira um valor escolhido pelo cliente. Assim seria possível falsificar o IP e driblar o throttling do login e do registro. Pelo nginx do app, o cabeçalho sempre chega com as duas entradas confiáveis.
 
 O que o nginx faz (`frontend/nginx/`):
 
