@@ -1,5 +1,6 @@
 import {
   infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   useInfiniteQuery,
   useQuery,
@@ -30,6 +31,18 @@ export type FiltrosTransacoes = {
   categoria?: string | undefined;
   semCategoria?: boolean | undefined;
 };
+
+/** Os filtros com que a aba Transações abre (sem busca nem filtro): o prefetch usa a mesma
+ * chave. */
+export function filtrosPadrao(mes: Mes): FiltrosTransacoes {
+  return { mes, busca: '', conta: undefined, categoria: undefined, semCategoria: false };
+}
+
+/**
+ * Consultas por mês usam `placeholderData: keepPreviousData`: ao trocar de mês, a tela
+ * continua com os dados do mês anterior (esmaecidos, via `isPlaceholderData`) até os novos
+ * chegarem, em vez de piscar o esqueleto.
+ */
 
 /**
  * Chaves do cache. Cada grupo começa com um nome fixo, para invalidar tudo de um assunto
@@ -108,6 +121,7 @@ export const consultas = {
           }),
         ),
       getNextPageParam: (ultima, _todas, pagina) => (ultima.next ? pagina + 1 : undefined),
+      placeholderData: keepPreviousData,
     }),
 
   /** Quantas transações do mês estão sem categoria (o selo do filtro). */
@@ -121,6 +135,7 @@ export const consultas = {
             signal,
           }),
         ).count,
+      placeholderData: keepPreviousData,
     }),
 
   transacao: (id: string) =>
@@ -152,6 +167,7 @@ export const consultas = {
             signal,
           }),
         ).results,
+      placeholderData: keepPreviousData,
     }),
 
   resumo: (mes: Mes) =>
@@ -159,6 +175,7 @@ export const consultas = {
       queryKey: chaves.resumo(mes),
       queryFn: async ({ signal }) =>
         exigir(await api.GET('/api/v1/dashboard/resumo/', { params: { query: { mes } }, signal })),
+      placeholderData: keepPreviousData,
     }),
 
   evolucao: (ate: Mes) =>
@@ -171,6 +188,7 @@ export const consultas = {
             signal,
           }),
         ),
+      placeholderData: keepPreviousData,
     }),
 };
 

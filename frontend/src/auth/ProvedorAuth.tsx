@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 
 import { api, type Esquemas } from '@/api/cliente';
 import { exigir } from '@/api/erros';
+import { apagarCachePersistido } from '@/lib/cachePersistido';
 
 import { ContextoAutenticacao, type EstadoAuth } from './contexto';
 import {
@@ -22,6 +23,7 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
   const encerrarLocalmente = useCallback(() => {
     limparSessao();
     queryClient.clear();
+    apagarCachePersistido();
     setEstado('anonimo');
   }, [queryClient]);
 
@@ -58,6 +60,7 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
     async (dados: Esquemas['LoginRequest']) => {
       const tokens = exigir(await api.POST('/api/v1/auth/login/', { body: dados }));
       queryClient.clear();
+      apagarCachePersistido();
       definirTokens(tokens);
       setEstado('autenticado');
     },
@@ -68,6 +71,7 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
     async (dados: Esquemas['RegistroRequest']) => {
       const resposta = exigir(await api.POST('/api/v1/auth/registro/', { body: dados }));
       queryClient.clear();
+      apagarCachePersistido();
       definirTokens({ access: resposta.access, refresh: resposta.refresh });
       setEstado('autenticado');
     },

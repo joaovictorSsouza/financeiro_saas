@@ -45,9 +45,8 @@ paths:
   /api/v1/auth/refresh/:
     post:
       operationId: auth_refresh_create
-      description: |-
-        Takes a refresh type JSON web token and returns an access type JSON web
-        token if the refresh token is valid.
+      description: Troca o refresh por um par novo. O refresh usado vai para a blacklist
+        (uso único).
       tags:
       - auth
       requestBody:
@@ -3443,17 +3442,23 @@ components:
         * `saida` - Saída
     TokenRefresh:
       type: object
+      description: |-
+        Mesmo contrato do `TokenRefreshSerializer` do simplejwt, com menos idas ao banco
+        (`services.renovar_tokens`).
       properties:
+        refresh:
+          type: string
         access:
           type: string
           readOnly: true
-        refresh:
-          type: string
       required:
       - access
       - refresh
     TokenRefreshRequest:
       type: object
+      description: |-
+        Mesmo contrato do `TokenRefreshSerializer` do simplejwt, com menos idas ao banco
+        (`services.renovar_tokens`).
       properties:
         refresh:
           type: string

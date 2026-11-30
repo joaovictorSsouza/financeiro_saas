@@ -173,7 +173,7 @@ Regras que valem para o app inteiro:
 - **Saldo:** nas contas manuais (sem Pluggy), criar, editar ou apagar transações ajusta o saldo da conta automaticamente.
 - **Ignorada:** a transação fica fora de receitas e despesas, mas continua mexendo no saldo. Use para transferências entre contas próprias e para o **pagamento da fatura do cartão na conta corrente**: os gastos já contam no cartão, então sem `ignorada` a despesa conta duas vezes. O dashboard devolve um alerta (`alertas`) quando acha uma saída na corrente com "fatura" ou "cartão" na descrição e sem `ignorada`.
 - **Estorno:** uma entrada com categoria de gasto (ex.: compra devolvida) abate o gasto da categoria, os orçamentos e as despesas do mês. Ela não conta como receita.
-- **Ocorrências:** são geradas a partir das recorrências sempre que um mês é consultado, e também ao criar uma recorrência. Elas são casadas sozinhas com transações de valor ±10% e data até 5 dias antes ou depois do vencimento. "Atrasada" é calculado: prevista com vencimento antes de hoje.
+- **Ocorrências:** são geradas a partir das recorrências na primeira vez que um mês é consultado (o marcador `MesPreparado` evita escrever no banco nas leituras seguintes), ao criar ou editar uma recorrência (que se aplica a todos os meses já preparados) e pela rotina diária do worker (3h: mês atual e o seguinte). Elas são casadas sozinhas com transações de valor ±10% e data até 5 dias antes ou depois do vencimento. "Atrasada" é calculado: prevista com vencimento antes de hoje.
 - **Categorias padrão:** são criadas no registro. Para um usuário que já existia, rode `python manage.py criar_categorias_padrao <email>`.
 
 - **Transações do banco:** o campo `status` vale `postada` ou `pendente` (ainda não compensada: compra na fatura aberta, agendamento). As pendentes entram nas somas; o frontend mostra o selo "pendente". `removida_na_origem_em` preenchido = a transação sumiu da Pluggy (veja abaixo).
@@ -184,6 +184,7 @@ Comandos de gestão:
 uv run python manage.py criar_categorias_padrao voce@exemplo.com   # idempotente
 uv run python manage.py gerar_ocorrencias --mes 2026-12 [--email voce@exemplo.com]
 uv run python manage.py verificar_rls                              # confere o RLS (abaixo)
+uv run python manage.py diagnosticar_latencia                      # latência e custo (abaixo)
 ```
 
 ### Bancos (Meu Pluggy)
@@ -256,12 +257,14 @@ Veja o [`.env.example`](.env.example), que documenta todas. As principais:
 | `JWT_SIGNING_KEY` | não | padrão: `DJANGO_SECRET_KEY` | Chave própria para os JWT |
 | `THROTTLE_LOGIN` / `THROTTLE_REGISTRO` | não | `5/min` / `10/hour` | Limites por IP |
 | `DRF_NUM_PROXIES` | **sim em prod** | `2` (Traefik + nginx do app) | Proxies confiáveis na frente, para pegar o IP real no throttling |
-| `GUNICORN_WORKERS` | não | `3` | Número de workers |
+| `GUNICORN_WORKERS` | não | `2` em prod (padrão do código: `min(2×CPU+1, 4)`) | Processos do gunicorn |
+| `GUNICORN_THREADS` | não | `4` em prod (padrão do código: `1`) | Threads por processo (> 1 usa o worker `gthread`); cada thread tem a sua conexão com o banco |
 | `RODAR_MIGRATIONS` | não | `true` | `migrate` + `createcachetable` ao subir |
 | `DJANGO_SECURE_SSL_REDIRECT` | não | `True` | Redireciona HTTP → HTTPS (`False` só localmente) |
 | `DJANGO_SESSION_COOKIE_SECURE` / `DJANGO_CSRF_COOKIE_SECURE` | não | `True` / `True` | Cookies só via HTTPS (`False` só localmente) |
 | `DJANGO_SECURE_HSTS_SECONDS` | não | `2592000` (30 dias) | HSTS |
 | `DJANGO_LOG_LEVEL` | não | `INFO` | Nível de log (JSON no stdout em prod) |
+| `LOG_REQUISICAO_LENTA_MS` | não | `500` | Requisições acima disto (ms) são logadas como lentas (rota, queries, tempo de banco; sem dados do usuário) |
 | `GIT_SHA` | não (automático) | hash do commit | Exposto no `/api/health/` como `versao`. O Easypanel passa como build arg; não defina à mão |
 | `PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET` | sim, para bancos | Dashboard da Pluggy → *Applications* | Credenciais da aplicação Pluggy (só backend) |
 | `PLUGGY_CLIENT_SECRET_CRIADO_EM` | recomendada | `2026-11-28` | Data de criação do secret (vale 180 dias); avisa 15 dias antes |
@@ -322,7 +325,8 @@ DATABASE_URL=postgres://postgres.<ref>:<senha>@aws-0-<regiao>.pooler.supabase.co
 DJANGO_ALLOWED_HOSTS=app.seudominio.com.br
 DJANGO_CSRF_TRUSTED_ORIGINS=https://app.seudominio.com.br
 DRF_NUM_PROXIES=2
-GUNICORN_WORKERS=3
+GUNICORN_WORKERS=2
+GUNICORN_THREADS=4
 DB_CONN_MAX_AGE=60
 ```
 
@@ -382,11 +386,28 @@ As sincronizações e a rotina diária rodam num **segundo serviço**, com a mes
 
 | Processo | Conexões |
 |---|---|
-| API: gunicorn (`GUNICORN_WORKERS=3` × 1 thread) | até 3 |
+| API: gunicorn (`GUNICORN_WORKERS=2` × `GUNICORN_THREADS=4`) | até 8 |
 | Worker: sentinela/agendador + pusher + monitor + `Q_WORKERS=1` | cerca de 4 |
-| **Total** | **cerca de 7** (mais 1 rápida durante o `migrate` do deploy) |
+| Console (`manage.py ...`) ou `migrate` do deploy, quando rodando | 1 |
+| **Total** | **até 13** |
 
-Com o polling a cada 5 s (`Q_POLL`), o worker faz uma consulta leve na fila a cada 5 segundos. As conexões são reaproveitadas (`DB_CONN_MAX_AGE=60`, com health check). Confira o limite do seu plano em Supabase → *Database* → *Connection pooling* (*Pool Size*). Se faltar conexão, reduza `GUNICORN_WORKERS` antes de mexer no worker.
+**Cabe no plano gratuito do Supabase?** Sim, com folga pequena. No **Session pooler** (porta 5432) cada conexão do cliente ocupa uma conexão do pool enquanto estiver aberta, então o limite que vale é o **Pool Size** do projeto, e não as 200 conexões de cliente do pooler nem as 60 diretas do compute Nano (gratuito). No Nano o Pool Size costuma ser 15 (13 ≤ 15), mas a documentação não fixa esse número: antes de mudar as threads, confira o valor em Supabase → *Database* → *Settings* → *Connection pooling* (*Pool Size*). Se estiver menor que 13, use `GUNICORN_THREADS=3` (6 + 4 + 1 = 11).
+
+Por que threads: o Início dispara umas 6 requisições em paralelo. Com 3 workers síncronos, metade esperava na fila. Com 2 × 4, as 8 são atendidas ao mesmo tempo, gastando a mesma memória de 2 processos. As conexões são reaproveitadas entre requisições (`DB_CONN_MAX_AGE=60`, com `CONN_HEALTH_CHECKS`), uma por thread. Com o polling a cada 5 s (`Q_POLL`), o worker faz uma consulta leve na fila a cada 5 segundos. Se faltar conexão (erro `max clients reached`), reduza `GUNICORN_THREADS` antes de mexer no worker.
+
+### Diagnóstico de latência
+
+No console da API, rode `python manage.py diagnosticar_latencia`. Ele mostra:
+
+- a região do banco (só a região, nunca a URL), `CONN_MAX_AGE`, `CONN_HEALTH_CHECKS` e as variáveis do gunicorn;
+- o tempo de uma conexão nova (TCP + TLS + autenticação);
+- o `SELECT 1` 10 vezes (mínimo, média e máximo), que é a ida e volta até o banco;
+- se a conexão é reaproveitada entre duas requisições (compara o `pg_backend_pid()`);
+- o tempo total, o tempo de banco e o número de queries de resumo, evolução, transações, ocorrências e contas para o primeiro usuário, sem imprimir dados.
+
+Toda resposta da API tem o header `Server-Timing` (`total`, `db` e o número de queries), que dá para ver no Web Inspector do Safari. As requisições acima de `LOG_REQUISICAO_LENTA_MS` aparecem no log como "Requisição lenta", com a rota (sem ids nem query string), o status, os tempos e as queries.
+
+**O que o código não resolve:** cada query paga a ida e volta inteira entre a VPS e o Supabase. Com o banco em outra região (ex.: VPS no Brasil e Supabase em `us-east-1`, cerca de 120 ms), 11 queries custam uns 1,3 s, por melhor que seja o código. A solução é colocar os dois na mesma região (Supabase em `sa-east-1` ou a VPS perto do banco). O mínimo do `SELECT 1` do diagnóstico mostra esse custo.
 
 O Swagger em produção (`/api/docs/`) exige login: entre primeiro em `/admin/` e depois abra `/api/docs/`.
 

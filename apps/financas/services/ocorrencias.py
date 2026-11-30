@@ -7,7 +7,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.financas.datas import primeiro_dia, ultimo_dia, vencimento_no_mes
-from apps.financas.models import Ocorrencia, Recorrencia
+from apps.financas.models import MesPreparado, Ocorrencia, Recorrencia
 
 
 def _nova_ocorrencia(recorrencia: Recorrencia, mes: datetime.date) -> Ocorrencia:
@@ -49,7 +49,8 @@ def sincronizar_recorrencia(recorrencia: Recorrencia, hoje: datetime.date | None
     - com fim: apaga as previstas que vencem depois do fim;
     - previstas do mês atual em diante: recebem o valor e o vencimento novos (ou são
       apagadas se a recorrência não vale mais para aquele mês, ex.: menos parcelas);
-    - gera a ocorrência do mês atual, se couber.
+    - gera a ocorrência do mês atual e dos meses já preparados (`MesPreparado`), se couber:
+      a leitura desses meses não gera mais nada.
     """
     hoje = hoje or timezone.localdate()
     previstas = recorrencia.ocorrencias.filter(status=Ocorrencia.Status.PREVISTA)
@@ -67,4 +68,10 @@ def sincronizar_recorrencia(recorrencia: Recorrencia, hoje: datetime.date | None
         ocorrencia.vencimento = vencimento_no_mes(ocorrencia.mes_referencia, recorrencia.dia_do_mes)
         ocorrencia.save(update_fields=["valor_centavos", "vencimento", "atualizado_em"])
 
-    gerar_ocorrencias(recorrencia.usuario_id, hoje, recorrencias=[recorrencia])
+    meses = {primeiro_dia(hoje)} | set(
+        MesPreparado.objects.filter(usuario_id=recorrencia.usuario_id).values_list(
+            "mes_referencia", flat=True
+        )
+    )
+    for mes in sorted(meses):
+        gerar_ocorrencias(recorrencia.usuario_id, mes, recorrencias=[recorrencia])

@@ -19,7 +19,7 @@ import { BarraProgresso } from '@/ui/BarraProgresso';
 import { Botao, BotaoIcone } from '@/ui/Botao';
 import { Cabecalho } from '@/ui/Cabecalho';
 import { cx } from '@/ui/classes';
-import { EstadoConsulta, Vazio } from '@/ui/Estados';
+import { EsqueletoLista, EstadoConsulta, Vazio } from '@/ui/Estados';
 import { MesSeletor } from '@/ui/MesSeletor';
 import { Segmentado } from '@/ui/Segmentado';
 import { Sheet } from '@/ui/Sheet';
@@ -82,7 +82,12 @@ export function ContasDoMes() {
       />
       <MesSeletor compacto className="-mt-3 self-start px-1" />
 
-      <EstadoConsulta consulta={consulta}>
+      <EstadoConsulta
+        consulta={consulta}
+        carregando={
+          <EsqueletoLista rotulo="Carregando as contas do mês" resumo="h-[120px]" linhas={5} />
+        }
+      >
         {(ocorrencias) => {
           if (ocorrencias.length === 0) {
             return (

@@ -47,10 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * @description Takes a refresh type JSON web token and returns an access type JSON web
-         *     token if the refresh token is valid.
-         */
+        /** @description Troca o refresh por um par novo. O refresh usado vai para a blacklist (uso único). */
         post: operations["auth_refresh_create"];
         delete?: never;
         options?: never;
@@ -1560,10 +1557,18 @@ export interface components {
          * @enum {string}
          */
         TipoTransacaoEnum: "entrada" | "saida";
+        /**
+         * @description Mesmo contrato do `TokenRefreshSerializer` do simplejwt, com menos idas ao banco
+         *     (`services.renovar_tokens`).
+         */
         TokenRefresh: {
-            readonly access: string;
             refresh: string;
+            readonly access: string;
         };
+        /**
+         * @description Mesmo contrato do `TokenRefreshSerializer` do simplejwt, com menos idas ao banco
+         *     (`services.renovar_tokens`).
+         */
         TokenRefreshRequest: {
             refresh: string;
         };

@@ -6,7 +6,9 @@ export function criarQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 30_000,
+        // Dados de até 60 s são mostrados sem buscar de novo: trocar de aba é instantâneo.
+        // Depois de uma mutação, a invalidação (api/invalidacao.ts) busca o que mudou.
+        staleTime: 60_000,
         // Ao voltar para o app (visibilitychange) e ao reconectar, busca de novo.
         refetchOnWindowFocus: true,
         refetchOnReconnect: true,

@@ -62,6 +62,8 @@ LOCAL_APPS = [
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 MIDDLEWARE = [
+    # Primeiro, para medir a requisição inteira (Server-Timing e log de lentas).
+    "apps.core.middleware.TempoRequisicaoMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
@@ -248,6 +250,10 @@ Q_CLUSTER = {
     "ack_failures": True,
     "label": "Fila de tarefas",
 }
+
+# --- Desempenho ----------------------------------------------------------------
+# Requisições acima disto (ms) são logadas como lentas (rota, queries e tempo de banco).
+LOG_REQUISICAO_LENTA_MS = env.int("LOG_REQUISICAO_LENTA_MS", default=500)
 
 # --- Logging --------------------------------------------------------------------
 LOG_LEVEL = env("DJANGO_LOG_LEVEL", default="INFO")

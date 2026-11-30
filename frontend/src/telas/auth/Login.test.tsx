@@ -95,8 +95,13 @@ describe('rotas protegidas', () => {
     expect(await screen.findByText('painel')).toBeInTheDocument();
   });
 
-  it('enquanto verifica a sessão, mostra a abertura', () => {
+  it('enquanto verifica a sessão, as telas protegidas já aparecem (cache ou esqueleto)', () => {
     renderizarRotas(rotas(), { inicial: '/', auth: authFalsa({ estado: 'verificando' }) });
+    expect(screen.getByText('painel')).toBeInTheDocument();
+  });
+
+  it('enquanto verifica a sessão, o login mostra a abertura', () => {
+    renderizarRotas(rotas(), { inicial: '/login', auth: authFalsa({ estado: 'verificando' }) });
     expect(screen.getByRole('status', { name: 'Abrindo' })).toBeInTheDocument();
   });
 });

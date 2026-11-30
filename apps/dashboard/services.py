@@ -26,8 +26,7 @@ from apps.financas.models import (
     Recorrencia,
     Transacao,
 )
-from apps.financas.services.casamento import preparar_mes
-from apps.financas.services.ocorrencias import gerar_ocorrencias
+from apps.financas.services.casamento import preparar_meses
 from apps.financas.services.texto import normalizar
 
 DIAS_PROXIMAS_CONTAS = 7
@@ -64,6 +63,31 @@ def totais(queryset) -> dict:
     return {"receitas": t["receitas"], "despesas": t["saidas"] - t["estornos"]}
 
 
+def _totais_do_mes_e_anterior(usuario, mes: datetime.date) -> tuple[dict, dict, int]:
+    """Receitas e despesas do mês e do anterior e a fatura do cartão no mês, numa query."""
+    anterior = somar_meses(mes, -1)
+    no_mes = Q(data__gte=mes, data__lte=ultimo_dia(mes))
+    no_anterior = Q(data__gte=anterior, data__lte=ultimo_dia(anterior))
+    t = (
+        transacoes_contabeis(usuario)
+        .filter(data__gte=anterior, data__lte=ultimo_dia(mes))
+        .aggregate(
+            receitas=_soma(filter=no_mes & Q_RECEITA),
+            saidas=_soma(filter=no_mes & Q_SAIDA),
+            estornos=_soma(filter=no_mes & Q_ESTORNO),
+            receitas_ant=_soma(filter=no_anterior & Q_RECEITA),
+            saidas_ant=_soma(filter=no_anterior & Q_SAIDA),
+            estornos_ant=_soma(filter=no_anterior & Q_ESTORNO),
+            fatura=_soma(
+                filter=no_mes & Q_SAIDA & Q(conta__tipo=ContaFinanceira.Tipo.CARTAO_CREDITO)
+            ),
+        )
+    )
+    atual = {"receitas": t["receitas"], "despesas": t["saidas"] - t["estornos"]}
+    ant = {"receitas": t["receitas_ant"], "despesas": t["saidas_ant"] - t["estornos_ant"]}
+    return atual, ant, t["fatura"]
+
+
 def percentual(parte: int, total: int) -> float | None:
     return round(parte * 100 / total, 1) if total else None
 
@@ -91,27 +115,35 @@ def _gasto_liquido_por_categoria(queryset) -> dict:
     return gastos
 
 
-def gastos_por_categoria(usuario, queryset, despesas: int) -> list[dict]:
+def _categorias(usuario) -> dict:
+    """{pk: {"pai": pk|None, "nome", "icone", "cor"}} de todas as categorias, numa query."""
+    return {
+        c["pk"]: c
+        for c in Categoria.objects.filter(usuario=usuario).values(
+            "pk", "categoria_pai", "nome", "icone", "cor"
+        )
+    }
+
+
+def gastos_por_categoria(gastos: dict, categorias: dict, despesas: int) -> list[dict]:
     """Agrupado pela categoria pai (subcategorias somam na pai)."""
-    gastos = _gasto_liquido_por_categoria(queryset)
-    categorias = Categoria.objects.filter(usuario=usuario, pk__in=[c for c in gastos if c])
-    raiz_de = {c.pk: c.categoria_pai_id or c.pk for c in categorias}
     por_raiz = defaultdict(int)
     for categoria_id, total in gastos.items():
-        por_raiz[raiz_de.get(categoria_id)] += total
+        categoria = categorias.get(categoria_id)
+        raiz = (categoria["categoria_pai"] or categoria_id) if categoria else None
+        por_raiz[raiz] += total
 
-    raizes = Categoria.objects.in_bulk([r for r in por_raiz if r])
     itens = []
     for raiz_id, total in por_raiz.items():
         if total == 0:
             continue
-        raiz = raizes.get(raiz_id)
+        raiz = categorias.get(raiz_id)
         itens.append(
             {
                 "categoria": raiz_id,
-                "nome": raiz.nome if raiz else "Sem categoria",
-                "icone": raiz.icone if raiz else "",
-                "cor": raiz.cor if raiz else "#9E9E9E",
+                "nome": raiz["nome"] if raiz else "Sem categoria",
+                "icone": raiz["icone"] if raiz else "",
+                "cor": raiz["cor"] if raiz else "#9E9E9E",
                 "total_centavos": total,
                 "percentual": percentual(total, despesas),
             }
@@ -119,13 +151,12 @@ def gastos_por_categoria(usuario, queryset, despesas: int) -> list[dict]:
     return sorted(itens, key=lambda i: i["total_centavos"], reverse=True)
 
 
-def orcamentos(usuario, queryset, mes) -> list[dict]:
+def orcamentos(usuario, gastos: dict, categorias: dict, mes) -> list[dict]:
     """Gasto x limite. Orçamento de categoria pai inclui as subcategorias."""
-    gastos = _gasto_liquido_por_categoria(queryset)
     filhas = defaultdict(list)
-    subcategorias = Categoria.objects.filter(usuario=usuario, categoria_pai__isnull=False)
-    for pk, pai in subcategorias.values_list("pk", "categoria_pai"):
-        filhas[pai].append(pk)
+    for pk, categoria in categorias.items():
+        if categoria["categoria_pai"]:
+            filhas[categoria["categoria_pai"]].append(pk)
 
     itens = []
     for orc in Orcamento.objects.filter(usuario=usuario, mes_referencia=mes).select_related(
@@ -147,20 +178,26 @@ def orcamentos(usuario, queryset, mes) -> list[dict]:
     return sorted(itens, key=lambda i: i["percentual"], reverse=True)
 
 
-def _ocorrencias_nao_pagas(usuario, mes, tipo):
-    return Ocorrencia.objects.filter(
-        usuario=usuario,
-        mes_referencia=mes,
-        recorrencia__tipo=tipo,
-        status=Ocorrencia.Status.PREVISTA,
-    ).aggregate(total=_soma())["total"]
+def _ocorrencias_nao_pagas(usuario, mes) -> tuple[int, int]:
+    """(contas a pagar, receitas a receber) do mês, numa query."""
+    t = Ocorrencia.objects.filter(
+        usuario=usuario, mes_referencia=mes, status=Ocorrencia.Status.PREVISTA
+    ).aggregate(
+        contas=_soma(filter=Q(recorrencia__tipo=Recorrencia.Tipo.CONTA)),
+        receitas=_soma(filter=Q(recorrencia__tipo=Recorrencia.Tipo.RECEITA)),
+    )
+    return t["contas"], t["receitas"]
 
 
-def proximas_contas(usuario, hoje: datetime.date) -> list[dict]:
-    limite = hoje + datetime.timedelta(days=DIAS_PROXIMAS_CONTAS)
+def _limite_proximas_contas(hoje: datetime.date) -> datetime.date:
+    return hoje + datetime.timedelta(days=DIAS_PROXIMAS_CONTAS)
+
+
+def proximas_contas(usuario, hoje: datetime.date, preparar: bool = True) -> list[dict]:
+    limite = _limite_proximas_contas(hoje)
     # Independe do mês consultado; a janela pode entrar no mês seguinte.
-    for mes in {primeiro_dia(hoje), primeiro_dia(limite)}:
-        gerar_ocorrencias(usuario, mes)
+    if preparar:
+        preparar_meses(usuario, [hoje, limite])
     ocorrencias = (
         Ocorrencia.objects.filter(
             usuario=usuario,
@@ -289,24 +326,23 @@ def alertas(usuario, mes, hoje: datetime.date | None = None, conexoes=None) -> l
 
 
 def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> dict:
+    """Cada parte é uma query agregada (cerca de 12 no total, mais a autenticação): com o
+    banco longe, o que pesa é o número de idas e voltas, não o tamanho do resultado."""
     hoje = hoje or timezone.localdate()
     mes = primeiro_dia(mes)
-    preparar_mes(usuario, mes)
+    # O mês consultado e os da janela de próximas contas, numa query só.
+    preparar_meses(usuario, [mes, hoje, _limite_proximas_contas(hoje)])
 
     do_mes = transacoes_do_mes(usuario, mes)
     conexoes = conexoes_bancarias(usuario)
-    atual = totais(do_mes)
-    anterior = totais(transacoes_do_mes(usuario, somar_meses(mes, -1)))
+    atual, anterior, fatura_cartao = _totais_do_mes_e_anterior(usuario, mes)
 
-    contas_ativas = ContaFinanceira.objects.filter(usuario=usuario, ativa=True)
-    saldo_atual = contas_ativas.exclude(tipo=ContaFinanceira.Tipo.CARTAO_CREDITO).aggregate(
-        total=_soma("saldo_centavos")
-    )["total"]
-    contas_a_pagar = _ocorrencias_nao_pagas(usuario, mes, Recorrencia.Tipo.CONTA)
-    receitas_a_receber = _ocorrencias_nao_pagas(usuario, mes, Recorrencia.Tipo.RECEITA)
-    fatura_cartao = do_mes.filter(
-        Q_SAIDA, conta__tipo=ContaFinanceira.Tipo.CARTAO_CREDITO
-    ).aggregate(total=_soma())["total"]
+    saldo_atual = (
+        ContaFinanceira.objects.filter(usuario=usuario, ativa=True)
+        .exclude(tipo=ContaFinanceira.Tipo.CARTAO_CREDITO)
+        .aggregate(total=_soma("saldo_centavos"))["total"]
+    )
+    contas_a_pagar, receitas_a_receber = _ocorrencias_nao_pagas(usuario, mes)
 
     # Para meses passados o saldo de hoje não diz nada sobre o fim daquele mês.
     saldo_previsto = (
@@ -314,6 +350,8 @@ def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> di
         if mes >= primeiro_dia(hoje)
         else None
     )
+    gastos = _gasto_liquido_por_categoria(do_mes)
+    categorias = _categorias(usuario)
 
     return {
         "mes": mes,
@@ -328,9 +366,9 @@ def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> di
         "receitas_a_receber": receitas_a_receber,
         "fatura_cartao": fatura_cartao,
         "saldo_previsto_fim_mes": saldo_previsto,
-        "gastos_por_categoria": gastos_por_categoria(usuario, do_mes, atual["despesas"]),
-        "proximas_contas": proximas_contas(usuario, hoje),
-        "orcamentos": orcamentos(usuario, do_mes, mes),
+        "gastos_por_categoria": gastos_por_categoria(gastos, categorias, atual["despesas"]),
+        "proximas_contas": proximas_contas(usuario, hoje, preparar=False),
+        "orcamentos": orcamentos(usuario, gastos, categorias, mes),
         "maiores_gastos": maiores_gastos(do_mes),
         "alertas": alertas(usuario, mes, hoje, conexoes),
         "ultima_sincronizacao": ultima_sincronizacao(conexoes),

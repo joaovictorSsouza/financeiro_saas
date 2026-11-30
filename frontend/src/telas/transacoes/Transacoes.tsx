@@ -15,7 +15,7 @@ import { Botao, BotaoLink } from '@/ui/Botao';
 import { Cabecalho } from '@/ui/Cabecalho';
 import { SeletorCategoria } from '@/ui/Categorias';
 import { Chip } from '@/ui/Chip';
-import { Carregando, Erro, TelaOffline, Vazio } from '@/ui/Estados';
+import { Carregando, Erro, Esmaecido, EsqueletoLista, TelaOffline, Vazio } from '@/ui/Estados';
 import { ItemLista, Lista } from '@/ui/Lista';
 import { MesSeletor } from '@/ui/MesSeletor';
 import { Sheet } from '@/ui/Sheet';
@@ -86,7 +86,12 @@ export function Transacoes() {
   if (consulta.isError) {
     lista = <Erro erro={consulta.error} aoTentarDeNovo={() => void consulta.refetch()} />;
   } else if (consulta.isPending || !categoriasProntas) {
-    lista = consulta.fetchStatus === 'paused' ? <TelaOffline /> : <Carregando linhas={4} />;
+    lista =
+      consulta.fetchStatus === 'paused' ? (
+        <TelaOffline />
+      ) : (
+        <EsqueletoLista rotulo="Carregando as transações" linhas={7} />
+      );
   } else if (grupos.length === 0) {
     lista = semFiltros ? (
       <Vazio
@@ -212,7 +217,7 @@ export function Transacoes() {
         </Chip>
       </div>
 
-      {lista}
+      <Esmaecido ativo={consulta.isPlaceholderData}>{lista}</Esmaecido>
 
       <Sheet
         aberto={filtroAberto === 'conta'}

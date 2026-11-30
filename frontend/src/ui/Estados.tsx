@@ -28,6 +28,26 @@ export function Carregando({
   );
 }
 
+/** Esqueleto no formato de uma tela de lista: um bloco de resumo (opcional) e as linhas. */
+export function EsqueletoLista({
+  rotulo,
+  resumo,
+  linhas = 6,
+}: {
+  rotulo: string;
+  resumo?: string;
+  linhas?: number;
+}) {
+  return (
+    <div role="status" aria-label={rotulo} aria-busy className="flex flex-col gap-2.5">
+      {resumo && <Esqueleto className={resumo} />}
+      {Array.from({ length: linhas }, (_, i) => (
+        <Esqueleto key={i} className="h-14" />
+      ))}
+    </div>
+  );
+}
+
 type EstadoProps = {
   titulo: string;
   descricao?: ReactNode;
@@ -108,6 +128,17 @@ export function TelaOffline() {
   );
 }
 
+/** Dados anteriores (placeholderData) enquanto os novos carregam: esmaecidos, com
+ * `aria-busy`. Sem `ativo`, não muda nada no layout. */
+export function Esmaecido({ ativo, children }: { ativo: boolean; children: ReactNode }) {
+  if (!ativo) return <>{children}</>;
+  return (
+    <div aria-busy className="flex flex-col gap-3.5 opacity-60 transition-opacity">
+      {children}
+    </div>
+  );
+}
+
 type EstadoConsultaProps<T> = {
   consulta: UseQueryResult<T>;
   children: (dados: T) => ReactNode;
@@ -116,7 +147,9 @@ type EstadoConsultaProps<T> = {
 
 /** Mostra carregando, offline, erro ou o conteúdo de uma consulta do TanStack Query. */
 export function EstadoConsulta<T>({ consulta, children, carregando }: EstadoConsultaProps<T>) {
-  if (consulta.isSuccess) return <>{children(consulta.data)}</>;
+  if (consulta.isSuccess) {
+    return <Esmaecido ativo={consulta.isPlaceholderData}>{children(consulta.data)}</Esmaecido>;
+  }
   if (consulta.isError) {
     return <Erro erro={consulta.error} aoTentarDeNovo={() => void consulta.refetch()} />;
   }
