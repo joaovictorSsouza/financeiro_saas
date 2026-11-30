@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Settings } from 'lucide-react';
 import { Link } from 'react-router';
 
-import { consultas, useMe, useOcorrencias } from '@/api/consultas';
+import { consultas, useMe } from '@/api/consultas';
 import { useMes } from '@/estado/useMes';
 import { useMapaCategorias } from '@/estado/useMapaCategorias';
 import { saudacao } from '@/lib/datas';
@@ -11,7 +11,6 @@ import { MesSeletor } from '@/ui/MesSeletor';
 
 import {
   CartaoAlertas,
-  CartaoDestaque,
   CartaoEvolucao,
   CartaoGastosPorCategoria,
   CartaoMaioresGastos,
@@ -19,17 +18,17 @@ import {
   CartaoProximasContas,
   CartoesReceitasDespesas,
 } from './Cartoes';
+import { CartaoFimDoMes, FaixaProximosMeses } from './FimDoMes';
 
 /**
  * Dashboard (docs/design/telas/Main.dc.html) a partir de /dashboard/resumo/ e
  * /dashboard/evolucao/. O que depende da Pluggy (última sincronização, conexões) fica de fora.
  */
 export function Inicio() {
-  const { mes } = useMes();
+  const { mes, definirMes } = useMes();
   const { data: eu } = useMe();
   const resumo = useQuery(consultas.resumo(mes));
   const evolucao = useQuery(consultas.evolucao(mes));
-  const ocorrencias = useOcorrencias(mes);
   const { mapa } = useMapaCategorias();
   const primeiroNome = eu?.nome?.trim().split(/\s+/)[0];
 
@@ -52,12 +51,10 @@ export function Inicio() {
       );
   } else {
     const dados = resumo.data;
-    const contasAPagar = (ocorrencias.data ?? []).filter(
-      (o) => o.tipo !== 'receita' && o.status !== 'paga',
-    ).length;
     conteudo = (
       <Esmaecido ativo={resumo.isPlaceholderData}>
-        <CartaoDestaque resumo={dados} contasAPagar={contasAPagar} />
+        <CartaoFimDoMes resumo={dados} mes={mes} />
+        <FaixaProximosMeses resumo={dados} aoEscolher={definirMes} />
         <CartaoAlertas alertas={dados.alertas} />
         <CartoesReceitasDespesas resumo={dados} mes={mes} />
         <CartaoGastosPorCategoria resumo={dados} mapa={mapa} />

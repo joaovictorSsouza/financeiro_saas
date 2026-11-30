@@ -158,7 +158,7 @@ def test_consultar_mes_novo_casa_transacoes(cliente_autenticado, usuario, hoje):
 
 def test_marcar_paga_e_desmarcar(cliente_autenticado, usuario, hoje):
     oc = OcorrenciaFactory(recorrencia__usuario=usuario)
-    t = TransacaoFactory(usuario=usuario, valor_centavos=1)
+    t = TransacaoFactory(usuario=usuario, valor_centavos=1, data=hoje)
     url = f"{OCORRENCIAS}{oc.pk}/"
     resposta = cliente_autenticado.post(f"{url}marcar-paga/", {"transacao": str(t.pk)})
     assert resposta.status_code == 200, resposta.json()

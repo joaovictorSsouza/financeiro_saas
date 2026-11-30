@@ -3,6 +3,7 @@ import datetime
 import pytest
 
 from apps.financas.models import Transacao
+from apps.financas.services import saldos
 from apps.financas.services.transacoes import (
     atualizar_transacao,
     criar_transacao,
@@ -21,12 +22,12 @@ def nova(usuario, conta, **extra):
     return criar_transacao(usuario, **(dados | extra))
 
 
-def saldo(conta):
+def saldo(conta, hoje=HOJE):
     conta.refresh_from_db()
-    return conta.saldo_centavos
+    return saldos.saldo_hoje(conta, hoje)
 
 
-def test_criar_editar_e_excluir_ajustam_saldo_da_conta_manual(usuario):
+def test_criar_editar_e_excluir_mudam_o_saldo_da_conta_manual(usuario):
     conta = ContaFinanceiraFactory(usuario=usuario, saldo_centavos=10_000)
     t = nova(usuario, conta)
     assert saldo(conta) == 9_000

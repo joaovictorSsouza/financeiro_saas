@@ -9,7 +9,7 @@ import { useAvisar } from '@/estado/contextoAvisos';
 import { useMapaCategorias } from '@/estado/useMapaCategorias';
 import type { MapaCategorias } from '@/lib/categorias';
 import { contaPadrao, contasAtivas, gravarUltimaConta } from '@/lib/contas';
-import { hojeISO } from '@/lib/datas';
+import { dataCurta, hojeISO } from '@/lib/datas';
 import { formatarCentavos } from '@/lib/dinheiro';
 import { BotaoLink, Botao } from '@/ui/Botao';
 import { CampoValor } from '@/ui/CampoValor';
@@ -131,7 +131,9 @@ function FormLancamento({
       });
       gravarUltimaConta(conta);
       avisar({
-        mensagem: `${gasto ? 'Gasto' : 'Receita'} de ${formatarCentavos(valor)} salvo.`,
+        mensagem: criada.agendada
+          ? `${gasto ? 'Gasto' : 'Receita'} de ${formatarCentavos(valor)} agendado para ${dataCurta(criada.data)}: entra no saldo nesse dia.`
+          : `${gasto ? 'Gasto' : 'Receita'} de ${formatarCentavos(valor)} salvo.`,
         acao: {
           rotulo: 'Desfazer',
           aoTocar: () =>

@@ -26,6 +26,7 @@ function clienteComTudo() {
     chaves.recorrencias,
     chaves.resumo('2026-09'),
     chaves.resumo('2026-11'),
+    chaves.fimDoMes('2027-01'),
     chaves.evolucao('2026-11'),
     chaves.evolucao('2027-04'),
     chaves.evolucao('2027-05'),
@@ -73,6 +74,7 @@ describe('invalidação certeira', () => {
         k(chaves.contas),
         k(chaves.resumo('2026-09')),
         k(chaves.resumo('2026-11')),
+        k(chaves.fimDoMes('2027-01')), // o fim de um mês futuro acumula os anteriores
         k(chaves.evolucao('2026-11')),
         k(chaves.evolucao('2027-04')),
         k(chaves.ocorrenciasDoMes('2026-11')),
@@ -92,7 +94,7 @@ describe('invalidação certeira', () => {
   it('sem saber o mês, invalida tudo o que uma transação pode mexer', async () => {
     const { cliente, invalidadas } = clienteComTudo();
     await invalidarAposTransacao(cliente, []);
-    expect(invalidadas().size).toBe(17); // tudo menos categorias e recorrências
+    expect(invalidadas().size).toBe(18); // tudo menos categorias e recorrências
   });
 
   it('marcar como paga: só as ocorrências do mês e os resumos', async () => {
@@ -104,6 +106,7 @@ describe('invalidação certeira', () => {
         k(chaves.ocorrenciasDoMes('2026-11')),
         k(chaves.resumo('2026-09')),
         k(chaves.resumo('2026-11')),
+        k(chaves.fimDoMes('2027-01')),
       ]),
     );
   });

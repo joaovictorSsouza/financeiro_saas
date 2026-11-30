@@ -155,25 +155,30 @@ O login e o registro têm limite de requisições por IP (padrão: 5/min e 10/ho
 | Rota | Descrição |
 |---|---|
 | `/api/v1/categorias/` | CRUD. Até 2 níveis (pai > subcategoria). Filtros: `tipo`, `ativa`, `categoria_pai`, `raiz` |
-| `/api/v1/contas/` | CRUD de contas (corrente, poupança, cartão, carteira, outro). Filtros: `tipo`, `ativa` |
+| `/api/v1/contas/` | CRUD de contas (corrente, poupança, cartão, carteira, outro). `saldo_centavos` é o saldo de hoje; cartão aceita `dia_fechamento` e `dia_vencimento`. Filtros: `tipo`, `ativa` |
+| `GET /api/v1/contas/{id}/fatura/` | Próxima fatura do cartão (fechamento, vencimento, valor); 204 se não é cartão |
+| `POST /api/v1/transferencias/` | Transferência entre contas próprias (pagar fatura = destino cartão): `{origem, destino, valor_centavos, data}` |
 | `/api/v1/transacoes/` | CRUD. Filtros: `mes=AAAA-MM`, `conta`, `categoria` (inclui subcategorias), `sem_categoria`, `tipo`, `ignorada`, `busca` (descrição ou valor: `45,90`) |
 | `POST/DELETE /api/v1/transacoes/{id}/dividir/` | Divide em partes `{"itens": [{categoria, valor_centavos, descricao?}]}` (soma = valor) / desfaz |
 | `/api/v1/regras/` | CRUD de regras de categoria (`contem`, `comeca_com`, `igual`; sem acentos e sem caixa) |
 | `POST /api/v1/regras/aplicar/` | Reaplica as regras nas transações sem categoria manual |
 | `/api/v1/recorrencias/` | CRUD de contas e receitas fixas (e parcelados com `total_parcelas`) |
-| `GET /api/v1/ocorrencias/?mes=AAAA-MM` | Contas e receitas do mês (gera as que faltam). Filtros: `status` (`prevista`, `paga`, `atrasada`), `tipo` |
+| `GET /api/v1/ocorrencias/?mes=AAAA-MM` | Contas e receitas do mês (gera as que faltam). Filtros: `status` (`prevista`, `paga`, `atrasada`, `agendada`), `tipo` |
 | `POST /api/v1/ocorrencias/{id}/marcar-paga/` | `{transacao?, paga_em?}` |
 | `POST /api/v1/ocorrencias/{id}/desmarcar/` | Volta para prevista (e não casa mais sozinha) |
 | `/api/v1/orcamentos/` | CRUD de limites por categoria e mês. Filtros: `mes`, `categoria` |
-| `GET /api/v1/dashboard/resumo/?mes=AAAA-MM` | Resumo do mês (saldo, receitas × despesas, contas a pagar, saldo previsto, gastos por categoria, orçamentos, alertas...) |
+| `GET /api/v1/dashboard/resumo/?mes=AAAA-MM` | Resumo do mês (saldo de hoje, receitas × despesas, `fim_do_mes` com o detalhamento, `proximos_meses`, gastos por categoria, orçamentos, alertas...) |
+| `GET /api/v1/dashboard/fim-do-mes/?mes=AAAA-MM` | O que entrou no cálculo do fim do mês: agendadas, ocorrências previstas (e atrasadas), faturas |
 | `GET /api/v1/dashboard/evolucao/?meses=6` | Receitas e despesas por mês (`ate=AAAA-MM` opcional) |
 
 Regras que valem para o app inteiro:
 
-- **Saldo:** nas contas manuais (sem Pluggy), criar, editar ou apagar transações ajusta o saldo da conta automaticamente.
+- **Saldo:** nas contas manuais (sem Pluggy), o saldo de hoje é o saldo inicial (a âncora) mais as transações até hoje. Uma transação com data futura é **agendada**: entra na previsão, mas só mexe no saldo quando a data chega.
+- **Fim do mês:** o saldo de hoje mais o que ainda vai entrar, menos o que ainda vai sair até o fim do mês (agendadas, contas e receitas fixas, faturas no vencimento e atrasadas de meses anteriores). Meses futuros acumulam os anteriores; meses passados mostram o saldo real.
+- **Pagar fatura:** use `POST /transferencias/` (ou o botão no app). A saída na corrente e a entrada no cartão ficam ligadas e ignoradas; o cartão sai da conta só quando a fatura é paga.
 - **Ignorada:** a transação fica fora de receitas e despesas, mas continua mexendo no saldo. Use para transferências entre contas próprias e para o **pagamento da fatura do cartão na conta corrente**: os gastos já contam no cartão, então sem `ignorada` a despesa conta duas vezes. O dashboard devolve um alerta (`alertas`) quando acha uma saída na corrente com "fatura" ou "cartão" na descrição e sem `ignorada`.
 - **Estorno:** uma entrada com categoria de gasto (ex.: compra devolvida) abate o gasto da categoria, os orçamentos e as despesas do mês. Ela não conta como receita.
-- **Ocorrências:** são geradas a partir das recorrências na primeira vez que um mês é consultado (o marcador `MesPreparado` evita escrever no banco nas leituras seguintes), ao criar ou editar uma recorrência (que se aplica a todos os meses já preparados) e pela rotina diária do worker (3h: mês atual e o seguinte). Elas são casadas sozinhas com transações de valor ±10% e data até 5 dias antes ou depois do vencimento. "Atrasada" é calculado: prevista com vencimento antes de hoje.
+- **Ocorrências:** são geradas a partir das recorrências na primeira vez que um mês é consultado (o marcador `MesPreparado` evita escrever no banco nas leituras seguintes), ao criar ou editar uma recorrência (que se aplica a todos os meses já preparados) e pela rotina diária do worker (3h: mês atual e os 3 seguintes). Elas são casadas sozinhas com transações de valor ±10% e data até 5 dias antes ou depois do vencimento. "Atrasada" é calculado: prevista com vencimento antes de hoje.
 - **Categorias padrão:** são criadas no registro. Para um usuário que já existia, rode `python manage.py criar_categorias_padrao <email>`.
 
 - **Transações do banco:** o campo `status` vale `postada` ou `pendente` (ainda não compensada: compra na fatura aberta, agendamento). As pendentes entram nas somas; o frontend mostra o selo "pendente". `removida_na_origem_em` preenchido = a transação sumiu da Pluggy (veja abaixo).

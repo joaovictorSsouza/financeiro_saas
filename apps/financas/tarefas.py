@@ -13,18 +13,22 @@ NOME_AGENDAMENTO = "financas-preparo-diario"
 HORA_AGENDAMENTO = datetime.time(3, 0)  # madrugada, no fuso de São Paulo
 
 
+# O dashboard projeta o mês atual e os 3 seguintes.
+MESES_PREPARADOS = 4
+
+
 def tarefa_preparo_diario() -> int:
-    """Prepara (gera ocorrências e casa) o mês atual e o seguinte de cada usuário ativo,
-    para a primeira leitura do dia não pagar por isso. Retorna quantos meses preparou."""
+    """Prepara (gera ocorrências e casa) o mês atual e os 3 seguintes de cada usuário ativo
+    (os da projeção do dashboard), para a primeira leitura do dia não pagar por isso.
+    Retorna quantos meses preparou."""
     from apps.accounts.models import Usuario
 
-    from .services.casamento import preparar_mes
+    from .services.casamento import preparar_meses
 
     mes = primeiro_dia(timezone.localdate())
     total = 0
     for usuario_id in Usuario.objects.filter(is_active=True).values_list("pk", flat=True):
-        for alvo in (mes, somar_meses(mes, 1)):
-            total += preparar_mes(usuario_id, alvo)
+        total += preparar_meses(usuario_id, [somar_meses(mes, i) for i in range(MESES_PREPARADOS)])
     logger.info("Financas: %s meses preparados pela rotina diária.", total)
     return total
 

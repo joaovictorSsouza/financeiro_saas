@@ -82,7 +82,19 @@ class Categoria(ModeloBase):
 
 
 class ContaFinanceira(ModeloBase):
-    """Conta corrente, poupança, cartão, carteira... Sem `pluggy_account_id` = conta manual."""
+    """Conta corrente, poupança, cartão, carteira... Sem `pluggy_account_id` = conta manual.
+
+    Saldo (ver `services/saldos.py`):
+    - conta manual: `saldo_inicial_centavos` é a âncora, o saldo "antes de todas as
+      transações cadastradas". O saldo numa data X = âncora + efeito das transações com
+      data <= X. Transação com data futura (agendada) só conta quando a data chega.
+    - conta da Pluggy: `saldo_centavos` é o saldo de hoje informado pelo banco.
+    Em contas manuais, `saldo_centavos` não é mais usado (era o saldo ajustado a cada
+    transação, antes das agendadas).
+
+    Cartão: o saldo é negativo (dívida). `dia_fechamento` e `dia_vencimento` dizem em que
+    fatura cai cada compra e quando ela sai da conta corrente na projeção.
+    """
 
     class Tipo(models.TextChoices):
         CORRENTE = "corrente", "Conta corrente"
@@ -97,7 +109,22 @@ class ContaFinanceira(ModeloBase):
     nome = models.CharField("nome", max_length=80)
     tipo = models.CharField("tipo", max_length=20, choices=Tipo.choices, default=Tipo.CORRENTE)
     instituicao = models.CharField("instituição", max_length=80, blank=True)
-    saldo_centavos = models.BigIntegerField("saldo (centavos)", default=0)
+    saldo_centavos = models.BigIntegerField(
+        "saldo do banco (centavos)",
+        default=0,
+        help_text="Só contas da Pluggy: o saldo de hoje informado pelo banco.",
+    )
+    saldo_inicial_centavos = models.BigIntegerField(
+        "saldo inicial (centavos)",
+        default=0,
+        help_text="Contas manuais: o saldo antes de todas as transações cadastradas.",
+    )
+    dia_fechamento = models.PositiveSmallIntegerField(
+        "dia de fechamento da fatura", null=True, blank=True
+    )
+    dia_vencimento = models.PositiveSmallIntegerField(
+        "dia de vencimento da fatura", null=True, blank=True
+    )
     limite_centavos = models.BigIntegerField("limite (centavos)", null=True, blank=True)
     # Integração Pluggy (app `bancos`). O id da conta é texto porque o formato é de
     # terceiros; "" = conta manual.
@@ -122,6 +149,16 @@ class ContaFinanceira(ModeloBase):
                 condition=~models.Q(pluggy_account_id=""),
                 name="conta_pluggy_account_id_unico",
             ),
+            models.CheckConstraint(
+                condition=models.Q(dia_fechamento__isnull=True)
+                | models.Q(dia_fechamento__gte=1, dia_fechamento__lte=31),
+                name="conta_dia_fechamento_valido",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(dia_vencimento__isnull=True)
+                | models.Q(dia_vencimento__gte=1, dia_vencimento__lte=31),
+                name="conta_dia_vencimento_valido",
+            ),
         ]
         indexes = [models.Index(fields=["usuario", "ativa"], name="conta_usuario_ativa")]
 
@@ -131,6 +168,20 @@ class ContaFinanceira(ModeloBase):
     @property
     def manual(self) -> bool:
         return not self.pluggy_account_id
+
+    @property
+    def cartao(self) -> bool:
+        return self.tipo == self.Tipo.CARTAO_CREDITO
+
+    def clean(self):
+        if not self.cartao and (self.dia_fechamento or self.dia_vencimento):
+            raise ValidationError(
+                {"dia_vencimento": "Fechamento e vencimento são só para cartão de crédito."}
+            )
+        if bool(self.dia_fechamento) != bool(self.dia_vencimento):
+            raise ValidationError(
+                {"dia_vencimento": "Informe o dia de fechamento e o de vencimento juntos."}
+            )
 
 
 class Transacao(ModeloBase):
@@ -219,6 +270,10 @@ class Transacao(ModeloBase):
         verbose_name="transação original (divisão)",
     )
     dividida = models.BooleanField("dividida", default=False)
+    # Transferência entre contas próprias (ex.: pagar a fatura do cartão): as duas pernas
+    # (saída na origem, entrada no destino) têm o mesmo id, são ignoradas nas somas e
+    # editar ou apagar uma afeta a outra (`services/transferencias.py`).
+    transferencia = models.UUIDField("transferência", null=True, blank=True)
 
     class Meta(ModeloBase.Meta):
         verbose_name = "transação"
@@ -243,6 +298,11 @@ class Transacao(ModeloBase):
         indexes = [
             models.Index(fields=["usuario", "data"], name="transacao_usuario_data"),
             models.Index(fields=["usuario", "categoria"], name="transacao_usuario_categoria"),
+            models.Index(
+                fields=["usuario", "transferencia"],
+                condition=models.Q(transferencia__isnull=False),
+                name="transacao_usuario_transf",
+            ),
         ]
 
     def __str__(self):
@@ -397,6 +457,7 @@ class Ocorrencia(ModeloBase):
         PREVISTA = "prevista", "Prevista"
         PAGA = "paga", "Paga"
         ATRASADA = "atrasada", "Atrasada"  # nunca gravado, só exibido
+        AGENDADA = "agendada", "Agendada"  # nunca gravado: paga por transação futura
 
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="ocorrencias"
@@ -452,6 +513,8 @@ class Ocorrencia(ModeloBase):
     def status_em(self, hoje) -> str:
         if self.status == self.Status.PREVISTA and self.vencimento < hoje:
             return self.Status.ATRASADA
+        if self.status == self.Status.PAGA and self.transacao and self.transacao.data > hoje:
+            return self.Status.AGENDADA
         return self.status
 
 

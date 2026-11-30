@@ -16,67 +16,6 @@ import { BarrasMensais, Rosca, type FatiaRosca } from '@/ui/Graficos';
 
 const brl = (c: number) => formatarCentavos(c);
 const brlCompacto = (c: number) => formatarCentavos(c, { compacto: true });
-const menos = (c: number) => (c === 0 ? brlCompacto(0) : formatarCentavos(-c, { compacto: true }));
-
-/** Cartão verde: saldo previsto no fim do mês (ou o resultado, em meses passados). */
-export function CartaoDestaque({ resumo, contasAPagar }: { resumo: Resumo; contasAPagar: number }) {
-  const previsto = resumo.saldo_previsto_fim_mes;
-  const passado = previsto === null;
-  const resultado = resumo.receitas_mes - resumo.despesas_mes;
-  return (
-    <section
-      aria-label={passado ? 'Resultado do mês' : 'Saldo previsto no fim do mês'}
-      className="flex flex-col gap-3.5 rounded-destaque bg-destaque p-5 text-fundo"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-semibold">
-          {passado ? 'Resultado do mês' : 'Saldo previsto no fim do mês'}
-        </span>
-        {!passado && (
-          <span className="rounded-full bg-fundo/12 px-2 py-1 text-[11px]">
-            {contasAPagar === 0
-              ? 'Tudo pago'
-              : `${contasAPagar} ${contasAPagar === 1 ? 'conta' : 'contas'} a pagar`}
-          </span>
-        )}
-      </div>
-      <span className="num text-[40px] leading-none font-bold tracking-tight">
-        {passado
-          ? formatarCentavos(resultado, { sinal: resultado > 0 ? 'sempre' : 'auto' })
-          : brl(previsto)}
-      </span>
-      <div className="grid grid-cols-3 gap-2 border-t border-fundo/15 pt-3 text-[11px]">
-        {passado ? (
-          <>
-            <Valor rotulo="Receitas" valor={brlCompacto(resumo.receitas_mes)} />
-            <Valor rotulo="Despesas" valor={menos(resumo.despesas_mes)} />
-            <Valor rotulo="Saldo hoje" valor={brlCompacto(resumo.saldo_atual)} />
-          </>
-        ) : (
-          <>
-            <Valor rotulo="Saldo hoje" valor={brl(resumo.saldo_atual)} />
-            <Valor rotulo="Contas" valor={menos(resumo.contas_a_pagar)} />
-            <Valor rotulo="Fatura" valor={menos(resumo.fatura_cartao)} />
-          </>
-        )}
-      </div>
-      {!passado && resumo.receitas_a_receber > 0 && (
-        <span className="-mt-1.5 text-[11px]">
-          Inclui {brlCompacto(resumo.receitas_a_receber)} a receber.
-        </span>
-      )}
-    </section>
-  );
-}
-
-function Valor({ rotulo, valor }: { rotulo: string; valor: string }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <span>{rotulo}</span>
-      <span className="truncate num text-sm font-semibold">{valor}</span>
-    </div>
-  );
-}
 
 export function CartaoAlertas({ alertas }: { alertas: Esquemas['Alerta'][] }) {
   const visiveis = alertasVisiveis(alertas);

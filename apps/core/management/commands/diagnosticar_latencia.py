@@ -24,7 +24,7 @@ ENDPOINTS = (
     "/api/v1/contas/?page_size=200",
 )
 REPETICOES_SELECT = 10
-REPETICOES_ENDPOINT = 3
+REPETICOES_ENDPOINT = 4
 
 
 def _ms(segundos: float) -> str:
@@ -144,13 +144,23 @@ class Command(BaseCommand):
                 with connections["default"].execute_wrapper(contador):
                     resposta = cliente.get(path, HTTP_HOST=host, secure=True)
                 medidas.append((time.perf_counter() - inicio, contador.segundos, contador.queries))
-            total = statistics.mean(m[0] for m in medidas)
-            banco = statistics.mean(m[1] for m in medidas)
-            queries = max(m[2] for m in medidas)
+            # A 1ª leitura de um mês ainda não preparado gera as ocorrências e casa (escreve
+            # no banco); as seguintes mostram o custo de sempre. Por isso, separadas.
+            primeira, seguintes = medidas[0], medidas[1:]
+            total = statistics.mean(m[0] for m in seguintes)
+            banco = statistics.mean(m[1] for m in seguintes)
+            queries = max(m[2] for m in seguintes)
+            extra = (
+                f" | 1ª leitura: {_ms(primeira[0])}, {primeira[2]} queries"
+                if primeira[2] != queries
+                else ""
+            )
             self.stdout.write(
                 f"{path.split('?')[0]:30} {resposta.status_code} | total {_ms(total)} | "
-                f"banco {_ms(banco)} | {queries} queries"
+                f"banco {_ms(banco)} | {queries} queries{extra}"
             )
         self.stdout.write(
-            "Sem a autenticação JWT (+1 query por requisição real) e sem a rede até o app."
+            "Sem a autenticação JWT (+1 query por requisição real) e sem a rede até o app. "
+            "A '1ª leitura' só aparece quando difere: é o preparo de um mês ainda não lido "
+            "(gera as ocorrências e casa), que acontece uma vez por mês e usuário."
         )

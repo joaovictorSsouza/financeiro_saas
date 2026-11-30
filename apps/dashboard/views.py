@@ -22,8 +22,9 @@ def _mes(request, parametro="mes"):
 
 
 class ResumoView(APIView):
-    """Resumo do mês. Valores em centavos. `saldo_previsto_fim_mes` é nulo para meses
-    passados; `proximas_contas` é sempre relativo a hoje (próximos 7 dias)."""
+    """Resumo do mês. Valores em centavos. `fim_do_mes` traz quanto vai sobrar (projetado no
+    mês atual ou futuro; real nos meses passados) e `proximos_meses` a projeção dos 3
+    seguintes. `proximas_contas` é sempre relativo a hoje (próximos 7 dias)."""
 
     @extend_schema(
         parameters=[OpenApiParameter("mes", str, description="AAAA-MM (padrão: mês atual)")],
@@ -57,3 +58,18 @@ class EvolucaoView(APIView):
             )
         dados = services.evolucao(request.user, _mes(request, "ate"), meses)
         return Response(serializers.EvolucaoMesSerializer(dados, many=True).data)
+
+
+class FimDoMesView(APIView):
+    """O que entrou no cálculo do fim do mês: o detalhamento, as transações agendadas, as
+    ocorrências previstas (com as atrasadas de meses anteriores, no mês atual) e as faturas
+    que vencem no mês."""
+
+    @extend_schema(
+        parameters=[OpenApiParameter("mes", str, description="AAAA-MM (padrão: mês atual)")],
+        responses=serializers.FimDoMesSerializer,
+        tags=["dashboard"],
+    )
+    def get(self, request):
+        dados = services.fim_do_mes(request.user, _mes(request))
+        return Response(serializers.FimDoMesSerializer(dados).data)

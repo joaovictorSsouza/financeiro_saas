@@ -127,9 +127,15 @@ def desmarcar(ocorrencia: Ocorrencia) -> Ocorrencia:
 
 
 def casar_perto_de(usuario, data: datetime.date) -> int:
-    """Casa os meses que podem ter vencimento a até 5 dias da data (o próprio e vizinhos)."""
+    """Casa os meses que podem ter vencimento a até 5 dias da data (o próprio e vizinhos).
+
+    Uma transação agendada pode cair num mês ainda não preparado: os meses do atual em
+    diante são preparados antes (gera as ocorrências), para ela quitar a ocorrência
+    prevista em vez de contar duas vezes na projeção. Meses passados não são gerados aqui."""
     folga = datetime.timedelta(days=TOLERANCIA_DIAS)
     meses = {primeiro_dia(data - folga), primeiro_dia(data), primeiro_dia(data + folga)}
+    mes_atual = primeiro_dia(timezone.localdate())
+    preparar_meses(usuario, [m for m in meses if m >= mes_atual])
     return sum(casar_ocorrencias(usuario, m) for m in sorted(meses))
 
 

@@ -36,6 +36,8 @@ def test_resumo_formato(cliente_autenticado, usuario, hoje):
         "receitas_a_receber",
         "fatura_cartao",
         "saldo_previsto_fim_mes",
+        "fim_do_mes",
+        "proximos_meses",
         "gastos_por_categoria",
         "proximas_contas",
         "orcamentos",
@@ -46,7 +48,7 @@ def test_resumo_formato(cliente_autenticado, usuario, hoje):
     }
     assert (corpo["mes"], corpo["saldo_atual"], corpo["despesas_mes"]) == (
         "2026-11-01",
-        10_000,
+        7_500,  # saldo de hoje: a transação de hoje já conta
         2_500,
     )
 

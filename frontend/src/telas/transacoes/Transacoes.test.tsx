@@ -184,4 +184,60 @@ describe('Transações', () => {
       '/lancamento',
     );
   });
+
+  it('transação com data futura aparece com o selo "agendada"', async () => {
+    api({
+      'GET /api/v1/transacoes/': ({ query }) =>
+        query.get('sem_categoria') === 'true'
+          ? { ...pagina([]), count: 0 }
+          : pagina([
+              transacao({
+                id: 'ag',
+                data: '2026-11-30',
+                descricao: 'Aluguel de dezembro',
+                categoria: 'cat-mor',
+                agendada: true,
+              }),
+            ]),
+    });
+    abrir();
+    expect(
+      await screen.findByRole('button', { name: /Aluguel de dezembro.*agendada\. Editar/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('agendada')).toBeInTheDocument();
+  });
+
+  it('perna de transferência: sem tipo, categoria e "ignorar"; valor e data valem para as duas', async () => {
+    const pagamento = transacao({
+      id: 'pg',
+      data: '2026-11-27',
+      descricao: 'Pagamento da fatura Nubank',
+      valor_centavos: 145000,
+      ignorada: true,
+      categoria_definida_manualmente: true,
+      transferencia: 'grupo-1',
+      transferencia_conta: 'conta-cartao',
+    });
+    const { de } = api({
+      'GET /api/v1/transacoes/': ({ query }) =>
+        query.get('sem_categoria') === 'true' ? { ...pagina([]), count: 0 } : pagina([pagamento]),
+      'PATCH /api/v1/transacoes/:id/': ({ corpo }) => ({ ...pagamento, ...(corpo as object) }),
+    });
+    abrir();
+    expect(await screen.findByText('Itaú · transferência')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Pagamento da fatura Nubank/ }));
+    const painel = await screen.findByRole('dialog');
+    expect(within(painel).getByText(/Transferência para Nubank/)).toBeInTheDocument();
+    expect(within(painel).queryByRole('radiogroup', { name: 'Tipo' })).not.toBeInTheDocument();
+    expect(within(painel).queryByText('Ignorar nas somas')).not.toBeInTheDocument();
+    expect(
+      within(painel).getByRole('button', { name: 'Apagar a transferência' }),
+    ).toBeInTheDocument();
+    const valor = within(painel).getByLabelText('Valor');
+    await userEvent.clear(valor);
+    await userEvent.type(valor, '1200');
+    await userEvent.click(within(painel).getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(de('PATCH /api/v1/transacoes/:id/')).toHaveLength(1));
+    expect(de('PATCH /api/v1/transacoes/:id/')[0]!.corpo).toEqual({ valor_centavos: 120000 });
+  });
 });

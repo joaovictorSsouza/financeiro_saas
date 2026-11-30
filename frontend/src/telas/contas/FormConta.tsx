@@ -19,17 +19,31 @@ type FormContaProps = {
   conta?: Conta | undefined;
   tipoInicial?: TipoConta;
   aoConcluir: (conta: Conta, acao: AcaoConta) => void;
+  /** Só no cartão já cadastrado: abre o "Pagar fatura". */
+  aoPagarFatura?: (() => void) | undefined;
 };
 
 export type AcaoConta = 'criada' | 'salva' | 'desativada' | 'reativada';
 
-type Erros = Partial<Record<'nome' | 'saldo' | 'limite' | 'geral', string>>;
+type Erros = Partial<Record<'nome' | 'saldo' | 'limite' | 'dias' | 'geral', string>>;
+
+/** "" → null; "5" → 5; fora de 1 a 31 → NaN (inválido). */
+function lerDia(texto: string): number | null {
+  if (!texto.trim()) return null;
+  const dia = Number(texto);
+  return Number.isInteger(dia) && dia >= 1 && dia <= 31 ? dia : Number.NaN;
+}
 
 /**
  * Formulário de conta manual. No cartão, o usuário informa a fatura em aberto (positiva) e
  * o app grava o saldo negativo, que é como os gastos no cartão movem o saldo.
  */
-export function FormConta({ conta, tipoInicial = 'corrente', aoConcluir }: FormContaProps) {
+export function FormConta({
+  conta,
+  tipoInicial = 'corrente',
+  aoConcluir,
+  aoPagarFatura,
+}: FormContaProps) {
   const criar = useCriarConta();
   const editar = useEditarConta();
   const [tipo, setTipo] = useState<TipoConta>(conta?.tipo ?? tipoInicial);
@@ -43,6 +57,8 @@ export function FormConta({ conta, tipoInicial = 'corrente', aoConcluir }: FormC
     return conta.tipo === 'cartao_credito' ? faturaDoCartao(saldo) : saldo;
   });
   const [limite, setLimite] = useState<number | null>(conta?.limite_centavos ?? null);
+  const [fechamento, setFechamento] = useState(String(conta?.dia_fechamento ?? ''));
+  const [vencimento, setVencimento] = useState(String(conta?.dia_vencimento ?? ''));
   const [erros, setErros] = useState<Erros>({});
   const cartao = tipo === 'cartao_credito';
   const salvando = criar.isPending || editar.isPending;
@@ -56,6 +72,13 @@ export function FormConta({ conta, tipoInicial = 'corrente', aoConcluir }: FormC
     const novosErros: Erros = {};
     if (!nome.trim()) novosErros.nome = 'Dê um nome à conta.';
     if (cartao && valor !== null && valor < 0) novosErros.saldo = 'A fatura não pode ser negativa.';
+    const diaFechamento = cartao ? lerDia(fechamento) : null;
+    const diaVencimento = cartao ? lerDia(vencimento) : null;
+    if (Number.isNaN(diaFechamento) || Number.isNaN(diaVencimento)) {
+      novosErros.dias = 'Use dias de 1 a 31.';
+    } else if ((diaFechamento === null) !== (diaVencimento === null)) {
+      novosErros.dias = 'Informe o fechamento e o vencimento juntos (ou deixe os dois vazios).';
+    }
     setErros(novosErros);
     if (Object.keys(novosErros).length > 0) return;
 
@@ -66,6 +89,8 @@ export function FormConta({ conta, tipoInicial = 'corrente', aoConcluir }: FormC
       instituicao: instituicao.trim(),
       saldo_centavos: cartao ? saldoDoCartao(valorCentavos) : valorCentavos,
       limite_centavos: cartao ? limite : null,
+      dia_fechamento: diaFechamento,
+      dia_vencimento: diaVencimento,
     };
     try {
       const salva = conta
@@ -78,8 +103,13 @@ export function FormConta({ conta, tipoInicial = 'corrente', aoConcluir }: FormC
         nome: campos.nome,
         saldo: campos.saldo_centavos,
         limite: campos.limite_centavos,
+        dias: campos.dia_vencimento ?? campos.dia_fechamento,
         geral:
-          campos.nome || campos.saldo_centavos || campos.limite_centavos
+          campos.nome ||
+          campos.saldo_centavos ||
+          campos.limite_centavos ||
+          campos.dia_vencimento ||
+          campos.dia_fechamento
             ? undefined
             : mensagemAmigavel(erro),
       });
@@ -168,11 +198,41 @@ export function FormConta({ conta, tipoInicial = 'corrente', aoConcluir }: FormC
             {(id) => <EntradaValorLinha id={id} valor={limite} aoMudar={setLimite} />}
           </Linha>
         )}
+        {cartao && (
+          <>
+            <Linha rotulo="Fecha no dia" erro={erros.dias}>
+              {(id) => (
+                <EntradaLinha
+                  id={id}
+                  inputMode="numeric"
+                  maxLength={2}
+                  placeholder="Ex.: 5"
+                  value={fechamento}
+                  aria-invalid={erros.dias ? true : undefined}
+                  onChange={(e) => setFechamento(e.target.value.replace(/\D/g, ''))}
+                />
+              )}
+            </Linha>
+            <Linha rotulo="Vence no dia">
+              {(id) => (
+                <EntradaLinha
+                  id={id}
+                  inputMode="numeric"
+                  maxLength={2}
+                  placeholder="Ex.: 15"
+                  value={vencimento}
+                  aria-invalid={erros.dias ? true : undefined}
+                  onChange={(e) => setVencimento(e.target.value.replace(/\D/g, ''))}
+                />
+              )}
+            </Linha>
+          </>
+        )}
       </GrupoCampos>
       <p className="px-1 text-xs text-secundario">
         {cartao
-          ? 'Gastos lançados no cartão aumentam a fatura. O cartão não entra no saldo de hoje.'
-          : 'Depois disso, o saldo acompanha as entradas e saídas que você lançar. Saldo negativo: comece com "-".'}
+          ? 'Gastos no cartão aumentam a fatura e saem da conta corrente no vencimento (com os dias informados; sem eles, no fim do mês). O cartão não entra no saldo de hoje.'
+          : 'Depois disso, o saldo acompanha as entradas e saídas que você lançar. Lançamentos com data futura só entram no saldo quando a data chegar. Saldo negativo: comece com "-".'}
       </p>
       {erros.geral && (
         <p role="alert" className="rounded-campo bg-despesa/15 px-4 py-3 text-sm text-despesa">
@@ -182,6 +242,11 @@ export function FormConta({ conta, tipoInicial = 'corrente', aoConcluir }: FormC
       <Botao type="submit" larguraTotal carregando={salvando}>
         {conta ? 'Salvar' : 'Adicionar conta'}
       </Botao>
+      {conta && cartao && aoPagarFatura && conta.ativa !== false && (
+        <Botao variante="secundario" larguraTotal onClick={aoPagarFatura}>
+          Pagar fatura
+        </Botao>
+      )}
       {conta && (
         <Botao
           variante="secundario"

@@ -1,4 +1,12 @@
-import type { Categoria, Conta, Ocorrencia, Recorrencia, Resumo, Transacao } from '@/api/consultas';
+import type {
+  Categoria,
+  Conta,
+  DetalhamentoFimDoMes,
+  Ocorrencia,
+  Recorrencia,
+  Resumo,
+  Transacao,
+} from '@/api/consultas';
 
 const base = { criado_em: '2026-11-01T10:00:00-03:00', atualizado_em: '2026-11-01T10:00:00-03:00' };
 
@@ -9,6 +17,8 @@ export function conta(parcial: Partial<Conta> & { id: string; nome: string }): C
     instituicao: '',
     saldo_centavos: 0,
     limite_centavos: null,
+    dia_fechamento: null,
+    dia_vencimento: null,
     ativa: true,
     manual: true,
     conexao_pluggy: null,
@@ -73,6 +83,9 @@ export function transacao(parcial: Partial<Transacao> & { id: string }): Transac
     dividida: false,
     partes: [],
     sugestao_regra: null,
+    agendada: false,
+    transferencia: null,
+    transferencia_conta: null,
     ...parcial,
   };
 }
@@ -114,6 +127,25 @@ export function ocorrencia(
   };
 }
 
+/** Novembro: começou com R$ 4.010,35, entra R$ 2.500, sai R$ 2.153 e a fatura de R$ 1.450. */
+export function detalhamento(parcial: Partial<DetalhamentoFimDoMes> = {}): DetalhamentoFimDoMes {
+  return {
+    mes: '2026-11-01',
+    tipo: 'projetado',
+    saldo_inicio: 401035,
+    receitas: 250000,
+    contas_e_gastos: 215300,
+    faturas: 145000,
+    atrasadas_receitas: 0,
+    atrasadas_contas: 0,
+    outros: 0,
+    saldo_fim: 290735,
+    a_pagar: 175000,
+    a_receber: 0,
+    ...parcial,
+  };
+}
+
 export function resumo(parcial: Partial<Resumo> = {}): Resumo {
   return {
     mes: '2026-11-01',
@@ -127,7 +159,13 @@ export function resumo(parcial: Partial<Resumo> = {}): Resumo {
     contas_a_pagar: 30000,
     receitas_a_receber: 0,
     fatura_cartao: 145000,
-    saldo_previsto_fim_mes: 307035,
+    saldo_previsto_fim_mes: 290735,
+    fim_do_mes: detalhamento(),
+    proximos_meses: [
+      { mes: '2026-12-01', saldo_fim: 512035, tipo: 'projetado' },
+      { mes: '2027-01-01', saldo_fim: 401000, tipo: 'projetado' },
+      { mes: '2027-02-01', saldo_fim: 380500, tipo: 'projetado' },
+    ],
     gastos_por_categoria: [],
     proximas_contas: [],
     orcamentos: [],
