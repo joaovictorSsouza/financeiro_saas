@@ -8,6 +8,7 @@ from apps.financas.datas import parse_mes
 from apps.financas.services.orcamentos import progresso_do_mes
 
 from . import serializers, services
+from .analises import PERIODOS, analises
 
 MAX_MESES_EVOLUCAO = 24
 
@@ -88,3 +89,27 @@ class OrcamentosView(APIView):
     def get(self, request):
         dados = progresso_do_mes(request.user, _mes(request), timezone.localdate())
         return Response(serializers.OrcamentoResumoSerializer(dados, many=True).data)
+
+
+class AnalisesView(APIView):
+    """Gastos realizados do período (mês, 6 meses ou ano até `ate`) comparados ao anterior,
+    com a frase de resumo, a evolução de 12 meses por categoria, onde mais gasto, os maiores
+    gastos e as assinaturas detectadas. Agendadas (data futura) não entram. "Ano" vai de
+    janeiro até `ate`, comparado ao mesmo intervalo do ano anterior."""
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "periodo", str, enum=list(PERIODOS), description="mes (padrão), 6meses ou ano"
+            ),
+            OpenApiParameter("ate", str, description="Último mês, AAAA-MM (padrão: atual)"),
+        ],
+        responses=serializers.AnalisesSerializer,
+        tags=["dashboard"],
+    )
+    def get(self, request):
+        periodo = request.query_params.get("periodo", "mes")
+        if periodo not in PERIODOS:
+            raise drf_serializers.ValidationError({"periodo": "Use mes, 6meses ou ano."})
+        dados = analises(request.user, periodo, _mes(request, "ate"), timezone.localdate())
+        return Response(serializers.AnalisesSerializer(dados).data)
