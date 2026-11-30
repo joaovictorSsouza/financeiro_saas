@@ -725,6 +725,40 @@ paths:
           description: ''
         '204':
           description: No response body
+  /api/v1/dashboard/analises/:
+    get:
+      operationId: dashboard_analises_retrieve
+      description: |-
+        Gastos realizados do período (mês, 6 meses ou ano até `ate`) comparados ao anterior,
+        com a frase de resumo, a evolução de 12 meses por categoria, onde mais gasto, os maiores
+        gastos e as assinaturas detectadas. Agendadas (data futura) não entram. "Ano" vai de
+        janeiro até `ate`, comparado ao mesmo intervalo do ano anterior.
+      parameters:
+      - in: query
+        name: ate
+        schema:
+          type: string
+        description: 'Último mês, AAAA-MM (padrão: atual)'
+      - in: query
+        name: periodo
+        schema:
+          type: string
+          enum:
+          - 6meses
+          - ano
+          - mes
+        description: mes (padrão), 6meses ou ano
+      tags:
+      - dashboard
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Analises'
+          description: ''
   /api/v1/dashboard/evolucao/:
     get:
       operationId: dashboard_evolucao_list
@@ -1967,6 +2001,106 @@ components:
       - faixa
       - nome
       - percentual
+    Analises:
+      type: object
+      properties:
+        periodo:
+          $ref: '#/components/schemas/PeriodoEnum'
+        inicio:
+          type: string
+          format: date
+        fim:
+          type: string
+          format: date
+        anterior_inicio:
+          type: string
+          format: date
+        anterior_fim:
+          type: string
+          format: date
+        rotulos:
+          $ref: '#/components/schemas/RotulosAnalise'
+        resumo:
+          $ref: '#/components/schemas/ResumoAnalise'
+        total_centavos:
+          type: integer
+        anterior_centavos:
+          type: integer
+        diferenca_centavos:
+          type: integer
+        percentual:
+          type: number
+          format: double
+          nullable: true
+        categorias:
+          type: array
+          items:
+            $ref: '#/components/schemas/CategoriaAnalise'
+        onde_mais_gasto:
+          type: array
+          items:
+            $ref: '#/components/schemas/OndeMaisGasto'
+        maiores_gastos:
+          type: array
+          items:
+            $ref: '#/components/schemas/MaiorGastoAnalise'
+        assinaturas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Assinatura'
+        assinaturas_total_centavos:
+          type: integer
+      required:
+      - anterior_centavos
+      - anterior_fim
+      - anterior_inicio
+      - assinaturas
+      - assinaturas_total_centavos
+      - categorias
+      - diferenca_centavos
+      - fim
+      - inicio
+      - maiores_gastos
+      - onde_mais_gasto
+      - percentual
+      - periodo
+      - resumo
+      - rotulos
+      - total_centavos
+    Assinatura:
+      type: object
+      properties:
+        chave:
+          type: string
+        nome:
+          type: string
+        valor_mensal_centavos:
+          type: integer
+          description: Mediana dos meses.
+        meses:
+          type: integer
+          description: Em quantos dos últimos 4 meses apareceu.
+        dia_do_mes:
+          type: integer
+          description: O dia mais comum (para a conta fixa).
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+        conta:
+          type: string
+          format: uuid
+      required:
+      - categoria
+      - chave
+      - conta
+      - dia_do_mes
+      - meses
+      - nome
+      - valor_mensal_centavos
+    BlankEnum:
+      enum:
+      - ''
     CampoEnum:
       enum:
       - descricao
@@ -2011,6 +2145,46 @@ components:
       - criado_em
       - id
       - nome
+    CategoriaAnalise:
+      type: object
+      properties:
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+        nome:
+          type: string
+        icone:
+          type: string
+        cor:
+          type: string
+        total_centavos:
+          type: integer
+          description: Gasto realizado no período.
+        anterior_centavos:
+          type: integer
+        diferenca_centavos:
+          type: integer
+        percentual:
+          type: number
+          format: double
+          nullable: true
+          description: Variação sobre o período anterior (nulo sem gasto antes).
+        evolucao:
+          type: array
+          items:
+            $ref: '#/components/schemas/PontoEvolucao'
+          description: Os 12 meses até o fim do período.
+      required:
+      - anterior_centavos
+      - categoria
+      - cor
+      - diferenca_centavos
+      - evolucao
+      - icone
+      - nome
+      - percentual
+      - total_centavos
     CategoriaRequest:
       type: object
       properties:
@@ -2697,6 +2871,33 @@ components:
       - descricao
       - transacao
       - valor_centavos
+    MaiorGastoAnalise:
+      type: object
+      properties:
+        transacao:
+          type: string
+          format: uuid
+        data:
+          type: string
+          format: date
+        descricao:
+          type: string
+        valor_centavos:
+          type: integer
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+        conta:
+          type: string
+          format: uuid
+      required:
+      - categoria
+      - conta
+      - data
+      - descricao
+      - transacao
+      - valor_centavos
     MapeamentoCategoria:
       type: object
       properties:
@@ -2915,6 +3116,29 @@ components:
       - tipo
       - valor_centavos
       - vencimento
+    OndeMaisGasto:
+      type: object
+      properties:
+        chave:
+          type: string
+          description: Descrição normalizada (como nas regras).
+        descricao:
+          type: string
+          description: A descrição mais comum do grupo.
+        total_centavos:
+          type: integer
+        vezes:
+          type: integer
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - categoria
+      - chave
+      - descricao
+      - total_centavos
+      - vezes
     OperadorEnum:
       enum:
       - contem
@@ -3497,6 +3721,27 @@ components:
         observacao:
           type: string
           title: Observação
+    PeriodoEnum:
+      enum:
+      - mes
+      - 6meses
+      - ano
+      type: string
+      description: |-
+        * `mes` - mes
+        * `6meses` - 6meses
+        * `ano` - ano
+    PontoEvolucao:
+      type: object
+      properties:
+        mes:
+          type: string
+          format: date
+        total_centavos:
+          type: integer
+      required:
+      - mes
+      - total_centavos
     PreviaRegraRequest:
       type: object
       properties:
@@ -3903,6 +4148,45 @@ components:
       - saldo_atual
       - saldo_previsto_fim_mes
       - ultima_sincronizacao
+    ResumoAnalise:
+      type: object
+      properties:
+        texto:
+          type: string
+          description: Frase montada a partir dos números (sem IA).
+        destaque:
+          type: string
+          description: Trecho do texto a realçar ("R$ 535 a menos").
+        sentido:
+          oneOf:
+          - $ref: '#/components/schemas/SentidoEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+      required:
+      - destaque
+      - sentido
+      - texto
+    RotulosAnalise:
+      type: object
+      properties:
+        titulo:
+          type: string
+          description: Título da comparação (mês atual e anterior).
+        atual:
+          type: string
+          description: Rótulo curto do período (mês, intervalo ou ano).
+        anterior:
+          type: string
+      required:
+      - anterior
+      - atual
+      - titulo
+    SentidoEnum:
+      enum:
+      - menos
+      - mais
+      - igual
+      type: string
+      description: "* `` - \n* `menos` - menos\n* `mais` - mais\n* `igual` - igual"
     SincronizacaoLog:
       type: object
       properties:

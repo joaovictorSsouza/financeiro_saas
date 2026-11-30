@@ -25,6 +25,11 @@ export type PredefinicaoRecorrencia = {
   nome?: string;
   /** Nome da categoria a pré-selecionar, se existir. */
   categoria?: string;
+  /** Id da categoria (tem preferência sobre o nome). */
+  categoriaId?: string | null;
+  valor?: number;
+  dia?: number;
+  contaPadrao?: string;
 };
 
 export type AcaoRecorrencia = 'criada' | 'salva' | 'desativada' | 'reativada';
@@ -81,15 +86,24 @@ function FormRecorrenciaCarregado({
     recorrencia?.tipo ?? predefinicao?.tipo ?? 'conta',
   );
   const [nome, setNome] = useState(recorrencia?.nome ?? predefinicao?.nome ?? '');
-  const [valor, setValor] = useState<number | null>(recorrencia?.valor_previsto_centavos ?? null);
-  const [dia, setDia] = useState(recorrencia ? String(recorrencia.dia_do_mes) : '');
+  const [valor, setValor] = useState<number | null>(
+    recorrencia?.valor_previsto_centavos ?? predefinicao?.valor ?? null,
+  );
+  const [dia, setDia] = useState(
+    recorrencia ? String(recorrencia.dia_do_mes) : String(predefinicao?.dia ?? ''),
+  );
   const [categoria, setCategoria] = useState<string | null>(() => {
     if (recorrencia) return recorrencia.categoria;
+    if (predefinicao?.categoriaId && mapa.buscar(predefinicao.categoriaId)) {
+      return predefinicao.categoriaId;
+    }
     if (!predefinicao?.categoria) return null;
     const procurada = normalizar(predefinicao.categoria);
     return mapa.todas.find((c) => normalizar(c.nome) === procurada)?.id ?? null;
   });
-  const [contaPadrao, setContaPadrao] = useState(recorrencia?.conta_padrao ?? '');
+  const [contaPadrao, setContaPadrao] = useState(
+    recorrencia?.conta_padrao ?? predefinicao?.contaPadrao ?? '',
+  );
   const [inicio, setInicio] = useState(recorrencia?.inicio ?? primeiroDiaDoMes());
   const [fim, setFim] = useState(recorrencia?.fim ?? '');
   const [parcelas, setParcelas] = useState(

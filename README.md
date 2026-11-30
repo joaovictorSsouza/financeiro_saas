@@ -174,6 +174,7 @@ O login e o registro têm limite de requisições por IP (padrão: 5/min e 10/ho
 | `GET /api/v1/dashboard/resumo/?mes=AAAA-MM` | Resumo do mês (saldo de hoje, receitas × despesas, `fim_do_mes` com o detalhamento, `proximos_meses`, gastos por categoria, orçamentos, alertas...) |
 | `GET /api/v1/dashboard/fim-do-mes/?mes=AAAA-MM` | O que entrou no cálculo do fim do mês: agendadas, ocorrências previstas (e atrasadas), faturas |
 | `GET /api/v1/dashboard/evolucao/?meses=6` | Receitas e despesas por mês (`ate=AAAA-MM` opcional) |
+| `GET /api/v1/dashboard/analises/?periodo=mes&ate=AAAA-MM` | Análises do período (`mes`, `6meses` ou `ano`, que vai de janeiro até `ate`) comparado ao anterior: frase de resumo, gastos por categoria com a evolução de 12 meses, onde mais gasto, maiores gastos e assinaturas detectadas. Só o realizado (sem agendadas) |
 
 Regras que valem para o app inteiro:
 

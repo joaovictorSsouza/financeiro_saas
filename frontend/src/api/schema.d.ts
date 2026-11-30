@@ -324,6 +324,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard/analises/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Gastos realizados do período (mês, 6 meses ou ano até `ate`) comparados ao anterior,
+         *     com a frase de resumo, a evolução de 12 meses por categoria, onde mais gasto, os maiores
+         *     gastos e as assinaturas detectadas. Agendadas (data futura) não entram. "Ano" vai de
+         *     janeiro até `ate`, comparado ao mesmo intervalo do ano anterior.
+         */
+        get: operations["dashboard_analises_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboard/evolucao/": {
         parameters: {
             query?: never;
@@ -870,6 +892,45 @@ export interface components {
             percentual: number;
             faixa: components["schemas"]["FaixaEnum"];
         };
+        Analises: {
+            periodo: components["schemas"]["PeriodoEnum"];
+            /** Format: date */
+            inicio: string;
+            /** Format: date */
+            fim: string;
+            /** Format: date */
+            anterior_inicio: string;
+            /** Format: date */
+            anterior_fim: string;
+            rotulos: components["schemas"]["RotulosAnalise"];
+            resumo: components["schemas"]["ResumoAnalise"];
+            total_centavos: number;
+            anterior_centavos: number;
+            diferenca_centavos: number;
+            /** Format: double */
+            percentual: number | null;
+            categorias: components["schemas"]["CategoriaAnalise"][];
+            onde_mais_gasto: components["schemas"]["OndeMaisGasto"][];
+            maiores_gastos: components["schemas"]["MaiorGastoAnalise"][];
+            assinaturas: components["schemas"]["Assinatura"][];
+            assinaturas_total_centavos: number;
+        };
+        Assinatura: {
+            chave: string;
+            nome: string;
+            /** @description Mediana dos meses. */
+            valor_mensal_centavos: number;
+            /** @description Em quantos dos últimos 4 meses apareceu. */
+            meses: number;
+            /** @description O dia mais comum (para a conta fixa). */
+            dia_do_mes: number;
+            /** Format: uuid */
+            categoria: string | null;
+            /** Format: uuid */
+            conta: string;
+        };
+        /** @enum {unknown} */
+        BlankEnum: "";
         /**
          * @description * `descricao` - Descrição
          * @enum {string}
@@ -890,6 +951,24 @@ export interface components {
             categoria_pai?: string | null;
             tipo?: components["schemas"]["TipoCategoriaEnum"];
             ativa?: boolean;
+        };
+        CategoriaAnalise: {
+            /** Format: uuid */
+            categoria: string | null;
+            nome: string;
+            icone: string;
+            cor: string;
+            /** @description Gasto realizado no período. */
+            total_centavos: number;
+            anterior_centavos: number;
+            diferenca_centavos: number;
+            /**
+             * Format: double
+             * @description Variação sobre o período anterior (nulo sem gasto antes).
+             */
+            percentual: number | null;
+            /** @description Os 12 meses até o fim do período. */
+            evolucao: components["schemas"]["PontoEvolucao"][];
         };
         CategoriaRequest: {
             nome: string;
@@ -1195,6 +1274,18 @@ export interface components {
             /** Format: uuid */
             conta: string;
         };
+        MaiorGastoAnalise: {
+            /** Format: uuid */
+            transacao: string;
+            /** Format: date */
+            data: string;
+            descricao: string;
+            valor_centavos: number;
+            /** Format: uuid */
+            categoria: string | null;
+            /** Format: uuid */
+            conta: string;
+        };
         MapeamentoCategoria: {
             /** Format: uuid */
             readonly id: string;
@@ -1297,6 +1388,16 @@ export interface components {
             vencimento: string;
             valor_centavos: number;
             atrasada_de_mes_anterior: boolean;
+        };
+        OndeMaisGasto: {
+            /** @description Descrição normalizada (como nas regras). */
+            chave: string;
+            /** @description A descrição mais comum do grupo. */
+            descricao: string;
+            total_centavos: number;
+            vezes: number;
+            /** Format: uuid */
+            categoria: string | null;
         };
         /**
          * @description * `contem` - Contém
@@ -1649,6 +1750,18 @@ export interface components {
             /** Observação */
             observacao?: string;
         };
+        /**
+         * @description * `mes` - mes
+         *     * `6meses` - 6meses
+         *     * `ano` - ano
+         * @enum {string}
+         */
+        PeriodoEnum: "mes" | "6meses" | "ano";
+        PontoEvolucao: {
+            /** Format: date */
+            mes: string;
+            total_centavos: number;
+        };
         PreviaRegraRequest: {
             /** @default contem */
             operador: components["schemas"]["OperadorEnum"];
@@ -1825,6 +1938,28 @@ export interface components {
             ultima_sincronizacao: string | null;
             conexoes_bancarias: components["schemas"]["ConexaoBancaria"][];
         };
+        ResumoAnalise: {
+            /** @description Frase montada a partir dos números (sem IA). */
+            texto: string;
+            /** @description Trecho do texto a realçar ("R$ 535 a menos"). */
+            destaque: string;
+            sentido: components["schemas"]["SentidoEnum"] | components["schemas"]["BlankEnum"];
+        };
+        RotulosAnalise: {
+            /** @description Título da comparação (mês atual e anterior). */
+            titulo: string;
+            /** @description Rótulo curto do período (mês, intervalo ou ano). */
+            atual: string;
+            anterior: string;
+        };
+        /**
+         * @description * `` -
+         *     * `menos` - menos
+         *     * `mais` - mais
+         *     * `igual` - igual
+         * @enum {string}
+         */
+        SentidoEnum: "menos" | "mais" | "igual";
         SincronizacaoLog: {
             /** Format: uuid */
             readonly id: string;
@@ -2704,6 +2839,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    dashboard_analises_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Último mês, AAAA-MM (padrão: atual) */
+                ate?: string;
+                /** @description mes (padrão), 6meses ou ano */
+                periodo?: "6meses" | "ano" | "mes";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Analises"];
+                };
             };
         };
     };

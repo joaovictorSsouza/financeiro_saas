@@ -71,7 +71,7 @@ export function Sheet({ aberto, aoFechar, titulo, children, acao, className }: S
       {aberto && (
         <div className="flex flex-col gap-4">
           <span aria-hidden className="h-[5px] w-10 self-center rounded-full bg-borda-forte" />
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center">
+          <div className="grid grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2">
             <button
               type="button"
               onClick={aoFechar}
@@ -79,7 +79,7 @@ export function Sheet({ aberto, aoFechar, titulo, children, acao, className }: S
             >
               Cancelar
             </button>
-            <h2 className="text-base font-semibold">{titulo}</h2>
+            <h2 className="min-w-0 truncate text-center text-base font-semibold">{titulo}</h2>
             <div className="justify-self-end">{acao}</div>
           </div>
           {children}

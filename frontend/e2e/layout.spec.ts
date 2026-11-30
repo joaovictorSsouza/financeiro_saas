@@ -112,7 +112,7 @@ const TELAS: Tela[] = [
   { nome: 'Categorias', caminho: '/ajustes/categorias', titulo: 'Categorias', rodape: barra },
   { nome: 'Regras', caminho: '/ajustes/regras', titulo: 'Regras', rodape: barra },
   { nome: 'Orçamentos', caminho: '/ajustes/orcamentos', titulo: 'Orçamentos', rodape: barra },
-  { nome: 'Análises', caminho: '/analises', titulo: 'Análises', rodape: barra, curta: true },
+  { nome: 'Análises', caminho: '/analises', titulo: 'Análises', rodape: barra },
 ];
 
 test('os dados longos têm o tamanho combinado', () => {
@@ -233,6 +233,15 @@ test('painéis com textos e valores longos não passam da largura', async ({ pag
     .first()
     .tap();
   await conferir('Editar categoria');
+
+  await page.goto('/analises');
+  await page
+    .getByRole('button', { name: new RegExp(`^${DESCRICAO_LONGA.slice(0, 20)}`) })
+    .first()
+    .tap();
+  await conferir(`Evolução de ${DESCRICAO_LONGA}`);
+  await page.getByRole('button', { name: 'Transformar em conta fixa' }).first().tap();
+  await conferir('Nova conta fixa');
 
   await page.goto('/ajustes/regras');
   await page

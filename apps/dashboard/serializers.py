@@ -202,3 +202,83 @@ class EvolucaoMesSerializer(serializers.Serializer):
     receitas = serializers.IntegerField()
     despesas = serializers.IntegerField()
     resultado = serializers.IntegerField()
+
+
+# --- Análises ---------------------------------------------------------------------------
+
+
+class RotulosAnaliseSerializer(serializers.Serializer):
+    titulo = serializers.CharField(help_text="Título da comparação (mês atual e anterior).")
+    atual = serializers.CharField(help_text="Rótulo curto do período (mês, intervalo ou ano).")
+    anterior = serializers.CharField()
+
+
+class ResumoAnaliseSerializer(serializers.Serializer):
+    texto = serializers.CharField(help_text="Frase montada a partir dos números (sem IA).")
+    destaque = serializers.CharField(help_text='Trecho do texto a realçar ("R$ 535 a menos").')
+    sentido = serializers.ChoiceField(choices=["", "menos", "mais", "igual"])
+
+
+class PontoEvolucaoSerializer(serializers.Serializer):
+    mes = serializers.DateField()
+    total_centavos = serializers.IntegerField()
+
+
+class CategoriaAnaliseSerializer(serializers.Serializer):
+    categoria = serializers.UUIDField(allow_null=True)
+    nome = serializers.CharField()
+    icone = serializers.CharField()
+    cor = serializers.CharField()
+    total_centavos = serializers.IntegerField(help_text="Gasto realizado no período.")
+    anterior_centavos = serializers.IntegerField()
+    diferenca_centavos = serializers.IntegerField()
+    percentual = serializers.FloatField(
+        allow_null=True, help_text="Variação sobre o período anterior (nulo sem gasto antes)."
+    )
+    evolucao = PontoEvolucaoSerializer(many=True, help_text="Os 12 meses até o fim do período.")
+
+
+class OndeMaisGastoSerializer(serializers.Serializer):
+    chave = serializers.CharField(help_text="Descrição normalizada (como nas regras).")
+    descricao = serializers.CharField(help_text="A descrição mais comum do grupo.")
+    total_centavos = serializers.IntegerField()
+    vezes = serializers.IntegerField()
+    categoria = serializers.UUIDField(allow_null=True)
+
+
+class MaiorGastoAnaliseSerializer(serializers.Serializer):
+    transacao = serializers.UUIDField()
+    data = serializers.DateField()
+    descricao = serializers.CharField()
+    valor_centavos = serializers.IntegerField()
+    categoria = serializers.UUIDField(allow_null=True)
+    conta = serializers.UUIDField()
+
+
+class AssinaturaSerializer(serializers.Serializer):
+    chave = serializers.CharField()
+    nome = serializers.CharField()
+    valor_mensal_centavos = serializers.IntegerField(help_text="Mediana dos meses.")
+    meses = serializers.IntegerField(help_text="Em quantos dos últimos 4 meses apareceu.")
+    dia_do_mes = serializers.IntegerField(help_text="O dia mais comum (para a conta fixa).")
+    categoria = serializers.UUIDField(allow_null=True)
+    conta = serializers.UUIDField()
+
+
+class AnalisesSerializer(serializers.Serializer):
+    periodo = serializers.ChoiceField(choices=["mes", "6meses", "ano"])
+    inicio = serializers.DateField()
+    fim = serializers.DateField()
+    anterior_inicio = serializers.DateField()
+    anterior_fim = serializers.DateField()
+    rotulos = RotulosAnaliseSerializer()
+    resumo = ResumoAnaliseSerializer()
+    total_centavos = serializers.IntegerField()
+    anterior_centavos = serializers.IntegerField()
+    diferenca_centavos = serializers.IntegerField()
+    percentual = serializers.FloatField(allow_null=True)
+    categorias = CategoriaAnaliseSerializer(many=True)
+    onde_mais_gasto = OndeMaisGastoSerializer(many=True)
+    maiores_gastos = MaiorGastoAnaliseSerializer(many=True)
+    assinaturas = AssinaturaSerializer(many=True)
+    assinaturas_total_centavos = serializers.IntegerField()

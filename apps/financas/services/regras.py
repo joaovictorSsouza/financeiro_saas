@@ -1,6 +1,5 @@
 """Categorização automática de transações por regras do usuário."""
 
-import re
 from collections.abc import Iterable
 
 from django.db import transaction
@@ -8,10 +7,7 @@ from django.utils import timezone
 
 from apps.financas.models import Categoria, RegraCategoria, Transacao
 
-from .texto import normalizar
-
-# Números, datas e símbolos que variam a cada compra (ex.: "UBER *TRIP 12/03 4521").
-_RUIDO = re.compile(r"[\d*#/\\.,:;\-_]+")
+from .texto import chave_da_descricao, normalizar
 
 
 def _textos(transacao: Transacao) -> list[str]:
@@ -169,7 +165,7 @@ def sugerir_regra(transacao: Transacao) -> dict | None:
     if transacao.categoria_id is None:
         return None
     base = transacao.descricao_original or transacao.descricao
-    valor = " ".join(_RUIDO.sub(" ", normalizar(base)).split())[:60].strip()
+    valor = chave_da_descricao(base)
     if len(valor) < 3:
         return None
     for regra in regras_do_usuario(transacao.usuario_id):

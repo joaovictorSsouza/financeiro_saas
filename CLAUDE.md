@@ -231,13 +231,21 @@ PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com
   - **Aviso no lançamento:** `alerta_orcamento` no POST de transação (só saída realizada, quando a faixa muda para alerta ou estourado; orçamento da categoria ou da pai) vira a segunda linha discreta do aviso (`Aviso.detalhe`), com o "Desfazer".
   - **CSV:** gerado no backend (`services/exportacao.py`: `;`, UTF-8 com BOM, `dd/mm/aaaa`, "Pai > Sub", valor negativo nas saídas, prefixo `'` contra injeção de fórmula; nome `transacoes_AAAA-MM.csv` ou `transacoes_<inicio>_a_<fim>.csv`). No app, em dois toques: "Gerar arquivo" busca e "Compartilhar arquivo" abre a folha do iPhone (Web Share API; o Safari só abre direto no toque, não depois da rede). Sem Web Share, baixa.
   - **Pluggy:** a rotina diária só avisa do `client_secret` quando há conexão ativa (há teste de que conexões inativas não entram nem geram aviso).
+- **Análises (PR C2, `docs/design/telas/Analises.dc.html`):** `GET /dashboard/analises/?periodo=mes|6meses|ano&ate=AAAA-MM` (`apps/dashboard/analises.py`, **5 queries**, teto 6 no `test_desempenho`).
+  - **Períodos:** mês × mês anterior; 6 meses × os 6 anteriores; **ano = janeiro até `ate` × o mesmo intervalo do ano anterior**. O `ate` é o mês global; o período fica no estado da tela (padrão "Mês").
+  - **Só o realizado:** agendadas (data > hoje) ficam de fora; ignoradas e divididas como no dashboard; estornos abatem; "só marcar" conta pelo valor da ocorrência. Os gastos por categoria são pela raiz.
+  - **Frase de resumo** (`frase_de_resumo`, sem IA): "Você gastou R$ 535 a menos que em outubro, principalmente em Alimentação." (a categoria com a maior variação na mesma direção). Variantes: a mais, o mesmo (diferença < R$ 1), sem período anterior e sem gastos. Valores arredondados para reais. `destaque` é o trecho que a tela realça (verde para menos, coral para mais). Rótulos (`Novembro × outubro`, `jun–nov`, `2026 × 2025 (jan–nov)`) vêm do backend.
+  - **Evolução:** cada categoria traz os 12 meses até o fim do período; o toque abre o painel com barras (`ui/Graficos.BarrasCategoria`, SVG próprio; os meses do período em cor cheia).
+  - **Onde mais gasto:** saídas agrupadas por `services/texto.chave_da_descricao` (a normalização das regras sem números e símbolos, a mesma da `sugestao_regra`), com total e vezes; **maiores gastos:** as 5 maiores saídas.
+  - **Assinaturas:** mesma chave com o total do mês dentro de ±10% da mediana em ≥ 3 dos 4 meses até `ate`. Fica de fora o que já é conta fixa (pagamento vinculado a ocorrência ou chave igual ao nome de uma recorrência ativa). "Transformar em conta fixa" abre o `FormRecorrencia` com nome, valor (mediana), dia, categoria e conta mais comuns (`PredefinicaoRecorrencia` ganhou `valor`, `dia`, `categoriaId` e `contaPadrao`).
+  - O cache fica sob `['dashboard', 'analises', periodo, ate]`: invalida com as transações, as ocorrências, as categorias e as regras; o prefetch das abas carrega o "Mês".
 - **Roadmap:**
   - PR A (feito): fundação.
   - PR B (feito): telas diárias, com gráficos em **SVG próprio** (sem Recharts).
   - PR `feat/planejamento-mensal` (feito): saldo por âncora, agendadas, projeção do fim do mês e "Pagar fatura". O "Pagar fatura" fica em Minhas contas (cartão → Editar → "Pagar fatura") e no detalhamento do fim do mês. O usuário escolhe a origem, o valor (padrão: a próxima fatura) e a data (futura vira agendada).
   - PR `fix/gastos-previstos` (feito): realizado × previsto no resumo, na rosca e nos orçamentos.
   - PR C1 `feat/ajustes-categorias-orcamentos` (feito): tela de Ajustes (veja acima).
-  - PR C2 `feat/analises`: aba Análises (`/dashboard/analises/?periodo=mes|6meses|ano&ate=`; "Ano" = janeiro até o mês × o mesmo intervalo do ano anterior; só o realizado; ≤ ~12 queries).
+  - PR C2 `feat/analises` (feito): aba Análises (veja acima).
   - PR C3 `feat/backup-diario`: backup diário criptografado com **age por par de chaves** (`BACKUP_CHAVE_CRIPTOGRAFIA` guarda só a chave pública; a privada fica com o dono) num S3 compatível (R2).
 - **Dev local:** `make front-dev` (Vite em :5173, com proxy de `/api`, `/admin` e `/static` para `localhost:8000`). `make up-api` sobe também o serviço `front` (imagem nginx de produção) em :8080.
 - **Deploy:**

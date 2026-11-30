@@ -24,6 +24,8 @@ export type Fatura = Esquemas['Fatura'];
 export type Regra = Esquemas['RegraCategoria'];
 export type OrcamentoDoMes = Esquemas['OrcamentoResumo'];
 export type PreviaRegra = Esquemas['PreviaRegraRequest'];
+export type Analises = Esquemas['Analises'];
+export type PeriodoAnalise = Analises['periodo'];
 
 /** Listas pequenas (contas, categorias, recorrências) vêm numa página só. */
 const PAGINA_GRANDE = 200;
@@ -77,6 +79,8 @@ export const chaves = {
   /** Orçamentos com o gasto realizado e o previsto (mudam com as transações do mês). */
   orcamentos: ['orcamentos'] as const,
   orcamentosDoMes: (mes: Mes) => ['orcamentos', mes] as const,
+  /** Sob "dashboard": muda com as transações e as categorias, como o resumo. */
+  analises: (periodo: PeriodoAnalise, ate: Mes) => ['dashboard', 'analises', periodo, ate] as const,
 };
 
 export const consultas = {
@@ -253,6 +257,19 @@ export const consultas = {
       placeholderData: keepPreviousData,
     }),
 
+  analises: (periodo: PeriodoAnalise, ate: Mes) =>
+    queryOptions({
+      queryKey: chaves.analises(periodo, ate),
+      queryFn: async ({ signal }) =>
+        exigir(
+          await api.GET('/api/v1/dashboard/analises/', {
+            params: { query: { periodo, ate } },
+            signal,
+          }),
+        ),
+      placeholderData: keepPreviousData,
+    }),
+
   orcamentos: (mes: Mes) =>
     queryOptions({
       queryKey: chaves.orcamentosDoMes(mes),
@@ -273,3 +290,5 @@ export const useRecorrencias = () => useQuery(consultas.recorrencias());
 export const useOcorrencias = (mes: Mes) => useQuery(consultas.ocorrencias(mes));
 export const useRegras = () => useQuery(consultas.regras());
 export const useOrcamentos = (mes: Mes) => useQuery(consultas.orcamentos(mes));
+export const useAnalises = (periodo: PeriodoAnalise, ate: Mes) =>
+  useQuery(consultas.analises(periodo, ate));
