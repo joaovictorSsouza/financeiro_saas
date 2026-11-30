@@ -87,3 +87,27 @@ def test_proxima_execucao_de_madrugada():
     cedo = datetime.datetime(2026, 11, 20, 2, 0, tzinfo=fuso)
     assert tarefas.proxima_execucao(tarde) == datetime.datetime(2026, 11, 21, 4, 0, tzinfo=fuso)
     assert tarefas.proxima_execucao(cedo) == datetime.datetime(2026, 11, 20, 4, 0, tzinfo=fuso)
+
+
+def test_rotina_diaria_so_com_conexoes_inativas_nao_enfileira_nem_avisa(fila, settings, caplog):
+    """Pluggy desligada no produto: conexões com ativa=False nunca entram na rotina e o log
+    fica sem aviso nem erro (nem o do client_secret, que só importa com conexão ativa)."""
+    ConexaoPluggyFactory(ativa=False)
+    ConexaoPluggyFactory(ativa=False)
+    settings.PLUGGY_CLIENT_SECRET_CRIADO_EM = timezone.localdate() - datetime.timedelta(days=200)
+    caplog.set_level("INFO")
+    assert tarefas.tarefa_sincronizacao_diaria() == 0
+    assert fila == []
+    assert not [r for r in caplog.records if r.levelno >= 30]  # WARNING ou acima
+
+
+def test_tarefa_sincronizar_conexao_inativa_nao_sincroniza_nem_loga_erro(
+    cliente_pluggy_fake, caplog
+):
+    conexao = ConexaoPluggyFactory(ativa=False)
+    caplog.set_level("INFO")
+    assert tarefas.tarefa_sincronizar(str(conexao.pk), "agendada") == (
+        "conexao inexistente ou inativa"
+    )
+    assert not SincronizacaoLog.objects.exists()
+    assert not [r for r in caplog.records if r.levelno >= 30]

@@ -1,4 +1,7 @@
+import importlib
+
 import pytest
+from django.apps import apps
 from django.core.management import CommandError, call_command
 
 from apps.accounts.tests.factories import ConviteFactory
@@ -49,3 +52,17 @@ def test_comando_criar_categorias_padrao(usuario, capsys):
 def test_comando_com_usuario_inexistente():
     with pytest.raises(CommandError):
         call_command("criar_categorias_padrao", "ninguem@exemplo.com")
+
+
+def test_migration_leva_as_cores_padrao_para_a_paleta_do_design(usuario):
+    migracao = importlib.import_module("apps.financas.migrations.0011_cores_das_categorias_padrao")
+    original = Categoria.objects.create(usuario=usuario, nome="Moradia", cor="#8D6E63")
+    trocada = Categoria.objects.create(usuario=usuario, nome="Lazer", cor="#123456")
+    outra = Categoria.objects.create(usuario=usuario, nome="Pets", cor="#8D6E63")
+    migracao.trocar(apps, None)
+    for c in (original, trocada, outra):
+        c.refresh_from_db()
+    assert (original.cor, trocada.cor, outra.cor) == ("#C6F36B", "#123456", "#8D6E63")
+    migracao.desfazer(apps, None)
+    original.refresh_from_db()
+    assert original.cor == "#8D6E63"

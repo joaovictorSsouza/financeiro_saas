@@ -108,7 +108,9 @@ def tarefa_sincronizacao_diaria() -> int:
     do client_secret e limpa eventos de webhook antigos. Retorna quantas enfileirou."""
     from .services.segredo import segredo_vence_em_breve
 
-    situacao = segredo_vence_em_breve(timezone.localdate())
+    ativas = ConexaoPluggy.objects.filter(ativa=True).order_by("criado_em")
+    # Sem conexão ativa (a Pluggy está desligada no produto), o aviso do segredo é ruído.
+    situacao = segredo_vence_em_breve(timezone.localdate()) if ativas.exists() else None
     if situacao:
         vencimento, dias = situacao
         logger.warning(
@@ -118,7 +120,7 @@ def tarefa_sincronizacao_diaria() -> int:
         )
     EventoWebhook.objects.filter(criado_em__lt=timezone.now() - RETENCAO_EVENTOS).delete()
     total = 0
-    for conexao in ConexaoPluggy.objects.filter(ativa=True).order_by("criado_em"):
+    for conexao in ativas:
         with transaction.atomic():
             total += enfileirar_sincronizacao(conexao, SincronizacaoLog.Motivo.AGENDADA)
     logger.info("Pluggy: %s conexões enfileiradas pela rotina diária.", total)

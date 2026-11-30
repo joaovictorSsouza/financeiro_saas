@@ -116,6 +116,12 @@ LIMITES = [
     ("/api/v1/categorias/?page_size=200", 2),
     ("/api/v1/recorrencias/?page_size=200", 2),
     ("/api/v1/me/", 0),
+    # Tela de orçamentos: marcador do mês, gastos (2), categorias e orçamentos.
+    ("/api/v1/dashboard/orcamentos/", 5),
+    ("/api/v1/dashboard/orcamentos/?mes=2026-09", 5),
+    ("/api/v1/orcamentos/?mes=2026-11&page_size=200", 2),
+    ("/api/v1/regras/?page_size=200", 2),
+    ("/api/v1/transacoes/exportar/?mes=2026-11", 1),
 ]
 
 

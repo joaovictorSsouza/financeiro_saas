@@ -3,6 +3,9 @@
 import re
 from collections.abc import Iterable
 
+from django.db import transaction
+from django.utils import timezone
+
 from apps.financas.models import Categoria, RegraCategoria, Transacao
 
 from .texto import normalizar
@@ -66,18 +69,95 @@ def aplicar_regras(
     return None
 
 
-def aplicar_regras_em_lote(usuario) -> int:
-    """Reaplica as regras em todas as transações sem categoria manual. Retorna quantas mudaram."""
-    regras = regras_do_usuario(usuario)
-    alteradas = 0
-    transacoes = Transacao.objects.filter(
+def _candidatas(usuario):
+    """Transações em que as regras podem mexer: sem categoria manual e não divididas."""
+    return Transacao.objects.filter(
         usuario=usuario, categoria_definida_manualmente=False, dividida=False
+    ).only(
+        "id",
+        "usuario_id",
+        "descricao",
+        "descricao_original",
+        "tipo",
+        "categoria_id",
+        "categoria_definida_manualmente",
     )
-    for transacao in transacoes.iterator():
+
+
+@transaction.atomic
+def aplicar_regras_em_lote(usuario) -> int:
+    """Reaplica as regras em todas as transações sem categoria manual (nunca mexe nelas).
+    Grava só as que mudaram, num `bulk_update`. Retorna quantas mudaram."""
+    regras = regras_do_usuario(usuario)
+    if not regras:
+        return 0
+    alteradas = []
+    for transacao in _candidatas(usuario).iterator():
         anterior = transacao.categoria_id
-        aplicar_regras(transacao, regras=regras)
-        alteradas += transacao.categoria_id != anterior
-    return alteradas
+        aplicar_regras(transacao, regras=regras, salvar=False)
+        if transacao.categoria_id != anterior:
+            transacao.atualizado_em = timezone.now()
+            alteradas.append(transacao)
+    Transacao.objects.bulk_update(alteradas, ["categoria", "atualizado_em"], batch_size=500)
+    return len(alteradas)
+
+
+MAX_EXEMPLOS_PREVIA = 5
+
+
+def previa_regra(usuario, operador: str, valor: str, categoria=None) -> dict:
+    """Quantas transações existentes (sem categoria manual, não divididas) a regra pegaria,
+    sem gravar nada. Com `categoria`, conta só as compatíveis (saída não recebe categoria de
+    receita) e diz quantas mudariam de categoria. Não considera a prioridade das outras
+    regras."""
+    regra = RegraCategoria(operador=operador, valor=valor, categoria=categoria)
+    total = mudariam = 0
+    exemplos = []
+    for transacao in _candidatas(usuario).order_by("-data", "-criado_em").iterator():
+        if categoria is not None and not _compativel(regra, transacao):
+            continue
+        if not regra_casa(regra, transacao):
+            continue
+        total += 1
+        if categoria is not None and transacao.categoria_id != categoria.pk:
+            mudariam += 1
+        if len(exemplos) < MAX_EXEMPLOS_PREVIA:
+            exemplos.append(transacao.pk)
+    detalhes = {
+        t.pk: t
+        for t in Transacao.objects.filter(pk__in=exemplos).only(
+            "id", "data", "descricao", "valor_centavos", "tipo"
+        )
+    }
+    return {
+        "total": total,
+        "mudariam": mudariam if categoria is not None else None,
+        "exemplos": [
+            {
+                "id": pk,
+                "data": detalhes[pk].data,
+                "descricao": detalhes[pk].descricao,
+                "valor_centavos": detalhes[pk].valor_centavos,
+                "tipo": detalhes[pk].tipo,
+            }
+            for pk in exemplos
+        ],
+    }
+
+
+@transaction.atomic
+def reordenar_regras(usuario, ids: list) -> None:
+    """A primeira da lista fica com a maior prioridade. `ids` deve ter todas as regras do
+    usuário, sem repetição."""
+    regras = {r.pk: r for r in RegraCategoria.objects.filter(usuario=usuario)}
+    if len(ids) != len(set(ids)) or set(ids) != set(regras):
+        raise ValueError("Envie todas as suas regras, sem repetir.")
+    agora = timezone.now()
+    total = len(ids)
+    for posicao, pk in enumerate(ids):
+        regras[pk].prioridade = total - posicao
+        regras[pk].atualizado_em = agora
+    RegraCategoria.objects.bulk_update(regras.values(), ["prioridade", "atualizado_em"])
 
 
 def sugerir_regra(transacao: Transacao) -> dict | None:
