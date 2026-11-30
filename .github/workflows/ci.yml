@@ -24,6 +24,7 @@ jobs:
     outputs:
       backend: ${{ steps.filtro.outputs.backend }}
       frontend: ${{ steps.filtro.outputs.frontend }}
+      playwright: ${{ steps.playwright.outputs.versao }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -38,6 +39,17 @@ jobs:
               - '!*.md'
             frontend:
               - '{frontend/**,.github/workflows/ci.yml}'
+      # Versão do Playwright do lockfile: o front-e2e roda na imagem oficial dessa versão
+      # (o WebKit e as bibliotecas do sistema já vêm nela, sem instalar a cada execução).
+      - name: Versão do Playwright
+        id: playwright
+        run: |
+          versao=$(sed -nE 's/^  playwright@([0-9][^:]*):$/\1/p' frontend/pnpm-lock.yaml | head -n 1)
+          if [ -z "$versao" ]; then
+            echo "::error::Versão do playwright não encontrada no frontend/pnpm-lock.yaml."
+            exit 1
+          fi
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
 
   # ---------------------------------------------------------------- Backend
   lint:
@@ -142,6 +154,10 @@ jobs:
     needs: mudancas
     if: needs.mudancas.outputs.frontend == 'true'
     runs-on: ubuntu-latest
+    # Imagem oficial, na mesma versão do @playwright/test do lockfile (igual ao make front-e2e).
+    container:
+      image: mcr.microsoft.com/playwright:v${{ needs.mudancas.outputs.playwright }}-noble
+      options: --ipc=host
     defaults:
       run:
         working-directory: frontend
@@ -156,8 +172,6 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Instala o WebKit e as dependências do sistema
-        run: pnpm exec playwright install --with-deps webkit
       - run: pnpm e2e
       - name: Guarda o relatório e os traces da falha
         if: failure()

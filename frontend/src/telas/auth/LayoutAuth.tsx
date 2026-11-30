@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 
+import { TelaRolavel } from '@/layout/TelaRolavel';
+
 export function LayoutAuth({
   titulo,
   subtitulo,
@@ -10,7 +12,7 @@ export function LayoutAuth({
   children: ReactNode;
 }) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-8 pt-safe px-safe pb-safe">
+    <TelaRolavel className="flex min-h-full max-w-md flex-col justify-center gap-8 pb-safe">
       <div className="flex flex-col items-center gap-4 text-center">
         <img src="/icone.svg" alt="" width={64} height={64} className="size-16" />
         <div className="flex flex-col gap-1">
@@ -19,7 +21,7 @@ export function LayoutAuth({
         </div>
       </div>
       {children}
-    </main>
+    </TelaRolavel>
   );
 }
 

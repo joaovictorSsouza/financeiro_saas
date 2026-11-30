@@ -62,7 +62,12 @@ function pagina(results: unknown[]) {
   return { count: results.length, next: null, previous: null, results };
 }
 
-function resumo(mes: string) {
+/** Textos e valores longos (o teste de layout confere que nada estoura a largura da tela). */
+export const DESCRICAO_LONGA =
+  'Pix para JOSEDASILVASAUROFERREIRADOSSANTOS OLIVEIRA PEREIRA LTDA ME ref nov/2026';
+export const VALOR_LONGO = 123456789; // R$ 1.234.567,89
+
+function resumo(mes: string, longos: boolean): Json {
   const detalhamento = {
     mes,
     tipo: 'projetado',
@@ -77,6 +82,72 @@ function resumo(mes: string) {
     a_pagar: 175000,
     a_receber: 0,
   };
+  if (longos) {
+    Object.assign(detalhamento, {
+      saldo_inicio: VALOR_LONGO,
+      receitas: VALOR_LONGO,
+      contas_e_gastos: -VALOR_LONGO,
+      faturas: VALOR_LONGO,
+      atrasadas_receitas: VALOR_LONGO,
+      atrasadas_contas: VALOR_LONGO,
+      outros: -VALOR_LONGO,
+      saldo_fim: -VALOR_LONGO,
+      a_pagar: VALOR_LONGO,
+    });
+    const meses = ['2026-12-01', '2027-01-01', '2027-02-01'];
+    return {
+      ...resumo(mes, false),
+      saldo_atual: VALOR_LONGO,
+      receitas_mes: VALOR_LONGO,
+      despesas_mes: VALOR_LONGO,
+      comparacao_mes_anterior: {
+        receitas: { anterior: 100, diferenca: VALOR_LONGO, percentual: 123456.7 },
+        despesas: { anterior: 100, diferenca: -VALOR_LONGO, percentual: -99.9 },
+      },
+      fatura_cartao: VALOR_LONGO,
+      saldo_previsto_fim_mes: -VALOR_LONGO,
+      fim_do_mes: detalhamento,
+      proximos_meses: meses.map((m) => ({ mes: m, saldo_fim: -VALOR_LONGO, tipo: 'projetado' })),
+      gastos_por_categoria: ['cat-ali', 'cat-tra', 'cat-mor', 'cat-longa', 'cat-out', null].map(
+        (id, i) => ({
+          categoria: id,
+          nome: id === 'cat-longa' ? DESCRICAO_LONGA : `Categoria ${String(i)}`,
+          icone: '',
+          cor: '#000000',
+          total_centavos: VALOR_LONGO - i,
+          percentual: 16.6,
+        }),
+      ),
+      proximas_contas: [1, 2, 3].map((i) => ({
+        ocorrencia: `oc-p${String(i)}`,
+        nome: DESCRICAO_LONGA,
+        vencimento: `2026-11-2${String(7 + (i % 3))}`,
+        valor_centavos: VALOR_LONGO,
+        categoria: 'cat-mor',
+      })),
+      orcamentos: [
+        {
+          orcamento: 'orc-1',
+          categoria: 'cat-longa',
+          nome: DESCRICAO_LONGA,
+          gasto_centavos: VALOR_LONGO,
+          limite_centavos: 100,
+          restante_centavos: 100 - VALOR_LONGO,
+          percentual: 123456789,
+        },
+      ],
+      maiores_gastos: [1, 2, 3].map((i) => ({
+        transacao: `t-longa-${String(i)}`,
+        data: HOJE,
+        descricao: DESCRICAO_LONGA,
+        valor_centavos: VALOR_LONGO,
+        categoria: 'cat-longa',
+        categoria_nome: DESCRICAO_LONGA,
+        conta: 'conta-cc',
+      })),
+      alertas: [{ tipo: 'fatura_nao_ignorada', mensagem: DESCRICAO_LONGA, transacao: null }],
+    };
+  }
   return {
     mes,
     saldo_atual: 482035,
@@ -102,13 +173,96 @@ function resumo(mes: string) {
   };
 }
 
+type Estado = {
+  contas: Json[];
+  categorias: Json[];
+  recorrencias: Json[];
+  ocorrencias: Json[];
+  transacoes: Json[];
+};
+
+/** Muitas linhas (para rolar) com textos e valores longos. */
+function semearDadosLongos(estado: Estado) {
+  estado.categorias.push(categoria('cat-longa', DESCRICAO_LONGA, 'gasto'));
+  for (let i = 1; i <= 8; i++) {
+    estado.contas.push(
+      conta({
+        id: `conta-extra-${String(i)}`,
+        nome: DESCRICAO_LONGA,
+        saldo_centavos: -VALOR_LONGO,
+      }),
+    );
+  }
+  estado.contas.push(
+    conta({ id: 'conta-longa', nome: DESCRICAO_LONGA, saldo_centavos: VALOR_LONGO }),
+    conta({
+      id: 'conta-cartao-longo',
+      nome: DESCRICAO_LONGA,
+      tipo: 'cartao_credito',
+      saldo_centavos: -VALOR_LONGO,
+      limite_centavos: VALOR_LONGO * 2,
+      dia_fechamento: 5,
+      dia_vencimento: 15,
+    }),
+  );
+  for (let i = 1; i <= 30; i++) {
+    const dia = String(1 + (i % 27)).padStart(2, '0');
+    estado.transacoes.push(
+      transacao({
+        id: `t-longa-${String(i)}`,
+        conta: i % 2 ? 'conta-longa' : 'conta-cc',
+        tipo: i % 3 ? 'saida' : 'entrada',
+        valor_centavos: VALOR_LONGO,
+        data: `2026-11-${dia}`,
+        descricao: DESCRICAO_LONGA,
+        categoria: i % 5 ? (i % 3 ? 'cat-longa' : 'cat-sal') : null,
+      }),
+    );
+  }
+  for (let i = 1; i <= 12; i++) {
+    const tipo = i % 4 ? 'conta' : 'receita';
+    const dia = String(1 + ((i * 2) % 28)).padStart(2, '0');
+    const rec = {
+      ...BASE,
+      id: `rec-longa-${String(i)}`,
+      tipo,
+      nome: DESCRICAO_LONGA,
+      valor_previsto_centavos: VALOR_LONGO,
+      dia_do_mes: Number(dia),
+      categoria: tipo === 'conta' ? 'cat-longa' : 'cat-sal',
+      conta_padrao: 'conta-longa',
+      inicio: '2026-01-01',
+      fim: null,
+      total_parcelas: null,
+      ativa: true,
+    };
+    estado.recorrencias.push(rec);
+    const vencimento = `2026-11-${dia}`;
+    estado.ocorrencias.push({
+      ...BASE,
+      id: `oc-longa-${String(i)}`,
+      recorrencia: rec.id,
+      nome: DESCRICAO_LONGA,
+      tipo,
+      categoria: rec.categoria,
+      mes_referencia: '2026-11-01',
+      vencimento,
+      valor_centavos: VALOR_LONGO,
+      status: i % 3 === 0 ? 'paga' : vencimento < HOJE ? 'atrasada' : 'prevista',
+      transacao: i % 3 === 0 ? 't-longa-1' : null,
+      paga_em: i % 3 === 0 ? vencimento : null,
+      casamento_automatico: true,
+    });
+  }
+}
+
 export type Chamada = { metodo: string; caminho: string; corpo: Json | undefined };
 
-export async function instalarApiFalsa(page: Page) {
+export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
   let sequencia = 0;
   const novoId = (prefixo: string) => `${prefixo}-${String(++sequencia)}`;
 
-  const estado = {
+  const estado: Estado = {
     contas: [
       conta({ id: 'conta-cc', nome: 'Itaú', saldo_centavos: 482035 }),
       conta({
@@ -129,10 +283,11 @@ export async function instalarApiFalsa(page: Page) {
       categoria('cat-sal', 'Salário', 'receita'),
       categoria('cat-out', 'Outras receitas', 'receita'),
     ],
-    recorrencias: [] as Json[],
-    ocorrencias: [] as Json[],
-    transacoes: [] as Json[],
+    recorrencias: [],
+    ocorrencias: [],
+    transacoes: [],
   };
+  if (longos) semearDadosLongos(estado);
   const chamadas: Chamada[] = [];
   const desconhecidas: string[] = [];
 
@@ -145,7 +300,49 @@ export async function instalarApiFalsa(page: Page) {
     'GET /api/v1/ocorrencias/': () => pagina(estado.ocorrencias),
     'GET /api/v1/transacoes/': () => pagina(estado.transacoes),
     'GET /api/v1/dashboard/resumo/': (_c, _p, url) =>
-      resumo(`${url.searchParams.get('mes') ?? HOJE.slice(0, 7)}-01`),
+      resumo(`${url.searchParams.get('mes') ?? HOJE.slice(0, 7)}-01`, longos),
+    'GET /api/v1/dashboard/fim-do-mes/': (_c, _p, url) => {
+      const mes = `${url.searchParams.get('mes') ?? HOJE.slice(0, 7)}-01`;
+      const nome = longos ? DESCRICAO_LONGA : 'Aluguel';
+      const valor = longos ? VALOR_LONGO : 180000;
+      return {
+        detalhamento: resumo(mes, longos).fim_do_mes,
+        agendadas: [
+          {
+            transacao: 't-ag',
+            data: '2026-11-29',
+            descricao: nome,
+            valor_centavos: valor,
+            tipo: 'saida',
+            conta: 'conta-cc',
+            ignorada: false,
+            transferencia: false,
+          },
+        ],
+        ocorrencias: [
+          {
+            ocorrencia: 'oc-prev',
+            nome,
+            tipo: 'conta',
+            mes_referencia: '2026-10-01',
+            vencimento: '2026-10-30',
+            valor_centavos: valor,
+            atrasada_de_mes_anterior: true,
+          },
+        ],
+        faturas: [
+          {
+            conta: 'conta-cartao',
+            nome,
+            fechamento: '2026-11-05',
+            vencimento: '2026-11-15',
+            valor_centavos: valor,
+            fechada: true,
+            dias_configurados: true,
+          },
+        ],
+      };
+    },
     'GET /api/v1/dashboard/evolucao/': () =>
       ['06', '07', '08', '09', '10', '11'].map((m) => ({
         mes: `2026-${m}-01`,

@@ -306,7 +306,10 @@ function LinhaConta({
           </span>
         </span>
         <span
-          className={cx('num text-sm font-semibold', ehPaga(o) && 'font-normal text-secundario')}
+          className={cx(
+            'shrink-0 num text-sm font-semibold',
+            ehPaga(o) && 'font-normal text-secundario',
+          )}
         >
           {formatarCentavos(o.valor_centavos)}
         </span>
@@ -333,12 +336,13 @@ function LinhaReceita({
         onClick={aoEditar}
         className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 text-left"
       >
-        <span className="truncate text-sm">{o.nome}</span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          <span className="num font-semibold text-destaque">
-            {formatarCentavos(o.valor_centavos, { compacto: true })}
-          </span>
-          <span className="text-secundario">{texto}</span>
+        {/* O status fica embaixo do nome (e não ao lado do valor), para a linha caber na tela. */}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-sm">{o.nome}</span>
+          <span className="truncate text-secundario">{texto}</span>
+        </span>
+        <span className="shrink-0 num font-semibold text-destaque">
+          {formatarCentavos(o.valor_centavos, { compacto: true })}
         </span>
       </button>
     </div>

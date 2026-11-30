@@ -8,6 +8,7 @@ import { linhasDoDetalhamento, seloDoFimDoMes } from '@/lib/dashboard';
 import { dataCurta } from '@/lib/datas';
 import { formatarCentavos } from '@/lib/dinheiro';
 import { mesDaData, nomeDoMes, partesDoMes, rotuloMesCurto, type Mes } from '@/lib/mes';
+import { tamanhoPorComprimento } from '@/lib/tamanhoTexto';
 import { PagarFatura } from '@/telas/contas/PagarFatura';
 import { Botao } from '@/ui/Botao';
 import { cx } from '@/ui/classes';
@@ -57,7 +58,16 @@ export function CartaoFimDoMes({ resumo, mes }: { resumo: Resumo; mes: Mes }) {
         </div>
         <span
           className={cx(
-            'pointer-events-none num text-[40px] leading-none font-bold tracking-tight',
+            'pointer-events-none max-w-full num leading-none font-bold tracking-tight [overflow-wrap:anywhere]',
+            // "−R$ 1.234.567,89" em 40 px passa da largura do iPhone: a fonte diminui.
+            tamanhoPorComprimento(
+              formatarCentavos(d.saldo_fim),
+              [
+                [12, 'text-[40px]'],
+                [15, 'text-[34px]'],
+              ],
+              'text-[28px]',
+            ),
           )}
         >
           {formatarCentavos(d.saldo_fim)}
@@ -79,7 +89,7 @@ export function CartaoFimDoMes({ resumo, mes }: { resumo: Resumo; mes: Mes }) {
                 linha.destaque && 'rounded-md bg-fundo/10 px-2 py-1 font-semibold',
               )}
             >
-              <dt className="flex items-center gap-1.5">
+              <dt className="flex min-w-0 items-center gap-1.5">
                 {linha.destaque && <TriangleAlert aria-hidden className="size-3.5" />}
                 {linha.rotulo}
               </dt>
@@ -89,8 +99,8 @@ export function CartaoFimDoMes({ resumo, mes }: { resumo: Resumo; mes: Mes }) {
             </div>
           ))}
           <div className="flex items-baseline justify-between gap-3 border-t border-fundo/15 pt-1.5 font-bold">
-            <dt>{real ? 'Saldo no fim do mês' : 'Sobra no fim do mês'}</dt>
-            <dd className="num">{formatarCentavos(d.saldo_fim)}</dd>
+            <dt className="min-w-0">{real ? 'Saldo no fim do mês' : 'Sobra no fim do mês'}</dt>
+            <dd className="shrink-0 num">{formatarCentavos(d.saldo_fim)}</dd>
           </div>
         </dl>
         <span className="pointer-events-none flex items-center gap-1 text-[12px] font-semibold">

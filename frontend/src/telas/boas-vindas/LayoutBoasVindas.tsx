@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 
+import { TelaRolavel } from '@/layout/TelaRolavel';
+
 export function LayoutBoasVindas({
   passo,
   titulo,
@@ -14,7 +16,15 @@ export function LayoutBoasVindas({
   rodape: ReactNode;
 }) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col gap-5 pt-safe px-safe pb-safe">
+    <TelaRolavel
+      // O rodapé (botões) fica fora da rolagem, sempre à vista.
+      rodape={
+        <div className="mx-auto flex w-full max-w-xl shrink-0 flex-col gap-2 pt-2 px-safe pb-safe teclado:pb-3">
+          {rodape}
+        </div>
+      }
+      className="flex min-h-full max-w-xl flex-col gap-5 pb-4"
+    >
       <div className="flex flex-col gap-3 pt-4">
         <div
           role="progressbar"
@@ -32,8 +42,7 @@ export function LayoutBoasVindas({
         <p className="text-sm text-secundario">{descricao}</p>
       </div>
       <div className="flex flex-1 flex-col gap-4">{children}</div>
-      <div className="sticky bottom-0 flex flex-col gap-2 bg-fundo pt-2 pb-2">{rodape}</div>
-    </main>
+    </TelaRolavel>
   );
 }
 

@@ -29,7 +29,7 @@ export function ProvedorAvisos({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-3 bottom-[calc(100px+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md justify-center"
+        className="pointer-events-none fixed inset-x-3 bottom-[calc(100px+env(safe-area-inset-bottom)+var(--fundo-visivel,0px))] z-50 mx-auto flex max-w-md justify-center"
       >
         {aviso && (
           <div

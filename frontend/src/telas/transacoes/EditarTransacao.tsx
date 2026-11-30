@@ -173,8 +173,8 @@ export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Prop
             onClick={() => setSeletorAberto(true)}
             className="flex min-h-12 w-full items-center justify-between gap-3 text-sm"
           >
-            <span className="text-secundario">Categoria</span>
-            <span className="flex items-center gap-2">
+            <span className="shrink-0 text-secundario">Categoria</span>
+            <span className="flex min-w-0 items-center gap-2">
               {escolhida ? (
                 <>
                   <AvatarCategoria
@@ -182,12 +182,12 @@ export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Prop
                     cor={mapa.cor(escolhida.id)}
                     className="size-7"
                   />
-                  <span className="text-base">{escolhida.nome}</span>
+                  <span className="truncate text-base">{escolhida.nome}</span>
                 </>
               ) : (
                 <span className="text-base text-despesa">Escolher</span>
               )}
-              <ChevronRight aria-hidden className="size-4 text-secundario" />
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-secundario" />
             </span>
           </button>
         </div>

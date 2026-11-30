@@ -1,5 +1,7 @@
 import { useId, type ComponentProps } from 'react';
 
+import { tamanhoPorComprimento } from '@/lib/tamanhoTexto';
+
 import { cx } from './classes';
 import { useCampoValor } from './useCampoValor';
 
@@ -44,7 +46,12 @@ export function CampoValor({
       <label htmlFor={idCampo} className="text-xs text-secundario">
         {rotulo}
       </label>
-      <div className={cx('flex items-baseline gap-2 num font-bold tracking-tight', tons[tom])}>
+      <div
+        className={cx(
+          'flex max-w-full min-w-0 items-baseline gap-2 num font-bold tracking-tight',
+          tons[tom],
+        )}
+      >
         <span aria-hidden className="text-[28px]">
           R$
         </span>
@@ -59,7 +66,18 @@ export function CampoValor({
           aria-invalid={erro ? true : undefined}
           aria-describedby={erro ? `${idCampo}-erro` : undefined}
           onChange={onChange}
-          className="field-sizing-content max-w-[11ch] min-w-[4ch] bg-transparent text-[52px] leading-none outline-none placeholder:text-mudo"
+          className={cx(
+            'field-sizing-content max-w-[11ch] min-w-[4ch] bg-transparent leading-none outline-none placeholder:text-mudo',
+            // Valores grandes diminuem a fonte para caber na tela (52 px estouraria).
+            tamanhoPorComprimento(
+              texto,
+              [
+                [8, 'text-[52px]'],
+                [10, 'text-[42px]'],
+              ],
+              'text-[34px]',
+            ),
+          )}
           {...resto}
         />
       </div>

@@ -60,9 +60,50 @@
     color-scheme: dark;
   }
 
+  /*
+   * Layout travado (app shell): html e body nunca rolam nem "esticam" (rubber band). Cada
+   * tela tem um único container de rolagem ([data-rolagem]); cabeçalho e barra inferior
+   * ficam fora dele. O overflow-x: hidden aqui é só proteção extra: o que estoura a largura
+   * é corrigido na origem (o e2e de layout confere).
+   */
+  html,
   body {
-    min-height: 100dvh;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  html {
+    /* Sem zoom por toque duplo (a pinça é bloqueada em src/layout/viewport.ts). */
+    touch-action: manipulation;
+  }
+
+  /*
+   * O app ocupa exatamente a área visível: com o teclado aberto, viewport.ts encolhe
+   * --altura-visivel e acompanha o deslocamento do Safari (--topo-visivel), então nada pula.
+   */
+  #root {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--topo-visivel, 0px);
+    height: var(--altura-visivel, 100dvh);
+    overflow: hidden;
+  }
+
+  [data-rolagem] {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* A área de conteúdo não "estica": cabeçalho fixo e barra inferior não saem do lugar. */
+  main[data-rolagem] {
     overscroll-behavior-y: none;
+  }
+
+  /* Painel aberto: o fundo não rola (a posição é mantida). */
+  html:has(dialog[open]) main[data-rolagem] {
+    overflow-y: hidden;
   }
 
   /* Inputs com 16 px ou mais: o Safari do iPhone não dá zoom ao focar. */
@@ -81,6 +122,9 @@
     cursor: pointer;
   }
 }
+
+/* Teclado virtual aberto (src/layout/viewport.ts). */
+@custom-variant teclado (html[data-teclado] &);
 
 @utility num {
   font-family: var(--font-num);
