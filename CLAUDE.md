@@ -165,7 +165,9 @@ PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com
 - **Roadmap:**
   - PR A (feito): fundação.
   - PR B (feito): telas diárias, com gráficos em **SVG próprio** (sem Recharts).
-  - PR C: Análises, orçamentos, categorias e regras.
+  - PR C: Análises, orçamentos, categorias e regras. Também entram:
+    - **"Pagar fatura" no cartão:** o usuário escolhe a conta de origem e o valor (padrão: a fatura em aberto). O app cria de uma vez a **saída na conta de origem** e a **entrada no cartão**, as duas com `ignorada=True` (transferência entre contas próprias). Assim os saldos se movem sem contar como despesa nem como receita.
+    - **Cores das categorias:** usar a `cor` salva no backend quando existir, e a paleta do design (`lib/categorias.ts`) só como alternativa. Hoje vale a paleta do design para todas (decisão do PR B, provisória).
 - **Dev local:** `make front-dev` (Vite em :5173, com proxy de `/api`, `/admin` e `/static` para `localhost:8000`). `make up-api` sobe também o serviço `front` (imagem nginx de produção) em :8080.
 - **Deploy:**
   - Serviço próprio no Easypanel (Build Path `/frontend`, Dockerfile, porta **8080**, `nginxinc/nginx-unprivileged`).
