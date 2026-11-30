@@ -1,11 +1,12 @@
-# financeiro_saas — API de controle financeiro pessoal
+# financeiro_saas: app de controle financeiro pessoal
 
 [![CI](https://github.com/joaovictorSsouza/financeiro_saas/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joaovictorSsouza/financeiro_saas/actions/workflows/ci.yml)
 
-API em Django + Django REST Framework de um app de finanças pessoais. O frontend é um PWA separado (outro repositório). Cada usuário vê **somente os próprios dados**, e o cadastro é **apenas por convite**.
+App de finanças pessoais em monorepo: a **API** em Django + Django REST Framework fica na raiz, e o **frontend** (PWA em React para instalar na tela de início do iPhone) fica em [`frontend/`](#frontend-pwa). Cada usuário vê **somente os próprios dados**, e o cadastro é **apenas por convite**.
 
-- **Stack:** Python 3.12, Django 5.2 LTS, DRF, JWT (simplejwt), PostgreSQL 17, uv, pytest, ruff.
-- **Produção:** Easypanel (Dockerfile) + Postgres do Supabase (Session pooler).
+- **API:** Python 3.12, Django 5.2 LTS, DRF, JWT (simplejwt), PostgreSQL 17, uv, pytest, ruff.
+- **Frontend:** Node 22, pnpm, Vite, React, TypeScript estrito, Tailwind CSS, TanStack Query, PWA (Workbox).
+- **Produção:** Easypanel, com dois serviços (API e frontend com nginx) na **mesma origem**, e o Postgres do Supabase (Session pooler).
 
 ---
 
@@ -54,7 +55,7 @@ Endereços úteis em desenvolvimento:
 |---|---|
 | `make setup` | `uv sync`, cria o `.env`, instala o pre-commit, sobe o Postgres, roda `migrate` e `createcachetable` |
 | `make up` / `make down` | Sobe e para o Postgres local |
-| `make up-api` | Sobe Postgres + API + worker usando a **imagem de produção** (gunicorn) em http://localhost:8000 |
+| `make up-api` | Sobe Postgres + API (http://localhost:8000) + worker + frontend com nginx (http://localhost:8080), todos com as **imagens de produção** |
 | `make run` | `runserver` em http://localhost:8000 |
 | `make worker` | Worker da fila (django-q2: sincronizações com a Pluggy e rotina diária) |
 | `make sincronizar ARGS="..."` | Sincroniza agora as conexões com a Pluggy (`--email`, `--item`) |
@@ -64,8 +65,42 @@ Endereços úteis em desenvolvimento:
 | `make superuser` | Cria um superusuário |
 | `make convite ARGS="..."` | Gera um convite (veja abaixo) |
 | `make shell` | Abre o shell do Django |
+| `make front-install` | Instala as dependências do frontend (`pnpm install`) |
+| `make front-dev` | Frontend em http://localhost:5173, com proxy de `/api` para o `make run` |
+| `make front-test` | Testes do frontend (Vitest) |
+| `make front-lint` | ESLint + Prettier + checagem de tipos do frontend |
+| `make front-build` | Build de produção do frontend |
+| `make front-gen-api` | Regenera os tipos da API no frontend a partir do OpenAPI do backend |
 
 No modo `make up-api` a imagem roda com os settings de produção, mas o serviço `api` do `docker-compose.yml` define `DJANGO_SECURE_SSL_REDIRECT`, `DJANGO_SESSION_COOKIE_SECURE` e `DJANGO_CSRF_COOKIE_SECURE` como `False`. Assim tudo funciona em `http://localhost:8000`, inclusive o login no `/admin/`. Em produção essas três variáveis **não** devem ser definidas: o padrão é `True`.
+
+---
+
+## Frontend (PWA)
+
+O app fica em `frontend/`. Ele é um PWA em React: no iPhone, abra o endereço no Safari e use **Compartilhar → Adicionar à Tela de Início**. Ele abre em tela cheia (`display: standalone`), respeita o notch e a barra de gestos, e o shell do app funciona offline.
+
+**Requisitos:** Node 22 (`frontend/.nvmrc`; com nvm: `nvm use` dentro de `frontend/`) e pnpm. A versão do pnpm vem do `packageManager` do `package.json`; ative com `corepack enable`.
+
+```bash
+make front-install   # uma vez
+make run             # API em :8000 (outro terminal)
+make front-dev       # app em http://localhost:5173
+```
+
+Em dev, o Vite repassa `/api`, `/admin` e `/static` para `http://localhost:8000` (`VITE_API_PROXY` muda o destino). O navegador vê uma única origem, como em produção. Para testar no iPhone pela rede local, abra `http://<ip-do-pc>:5173`. O service worker só é ativado em HTTPS ou em `localhost`, então lá o app roda sem o modo offline.
+
+**Tipos da API.** Os tipos TypeScript são gerados do OpenAPI do backend (drf-spectacular) com `openapi-typescript`:
+
+```bash
+make front-gen-api   # = pnpm --dir frontend gen:api
+```
+
+O comando gera `frontend/src/api/schema.yaml` e `frontend/src/api/schema.d.ts`, e os dois são versionados. **Mudou um serializer ou uma view? Rode o comando e commite o resultado.** O CI regenera os arquivos e falha se houver diferença.
+
+**Sessão.** O login usa os endpoints JWT da API. O *access* (15 min) fica só em memória. O *refresh* (7 dias, com rotação e blacklist) fica no `localStorage`, e o app o renova sozinho. A renovação roda uma por vez, inclusive entre abas (`navigator.locks`), porque a rotação faz o refresh usado ir para a blacklist. Se o backend recusar o refresh, o app faz logout. Sem rede, a sessão é mantida.
+
+> **Risco conhecido:** um XSS no app conseguiria ler o refresh no `localStorage`. A CSP estrita do nginx (sem `unsafe-inline`) reduz esse risco. **Melhoria planejada:** mover o refresh para um cookie `HttpOnly; Secure; SameSite=Strict` restrito a `/api/v1/auth/`. Isso é possível porque app e API estão na mesma origem.
 
 ---
 
@@ -201,15 +236,15 @@ Veja o [`.env.example`](.env.example), que documenta todas. As principais:
 | `DJANGO_SECRET_KEY` | **sim** | chave aleatória longa | Assinatura de sessões e JWT |
 | `DATABASE_URL` | **sim** | veja abaixo | Conexão com o Postgres |
 | `DJANGO_SETTINGS_MODULE` | não | `config.settings.prod` (padrão na imagem Docker) | `dev`, `prod` ou `test` |
-| `DJANGO_ALLOWED_HOSTS` | **sim em prod** | `api.seudominio.com.br` | Hosts aceitos |
-| `DJANGO_CSRF_TRUSTED_ORIGINS` | sim em prod | `https://api.seudominio.com.br` | Necessário para o login no `/admin/` |
-| `CORS_ALLOWED_ORIGINS` | sim em prod | `https://app.seudominio.com.br` | Origem do PWA |
+| `DJANGO_ALLOWED_HOSTS` | **sim em prod** | `app.seudominio.com.br` | Hosts aceitos (o domínio do app, que faz proxy para a API) |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | sim em prod | `https://app.seudominio.com.br` | Necessário para o login no `/admin/` |
+| `CORS_ALLOWED_ORIGINS` | não | vazio em prod | Só para outra origem chamar a API. O PWA usa a mesma origem; em dev, `http://localhost:5173` |
 | `DB_CONN_MAX_AGE` | não | `60` | Reuso de conexões (segundos) |
 | `DB_DISABLE_SERVER_SIDE_CURSORS` | não | `False` | `True` só no Transaction pooler |
 | `JWT_ACCESS_MINUTOS` / `JWT_REFRESH_DIAS` | não | `15` / `7` | Validade dos tokens |
 | `JWT_SIGNING_KEY` | não | padrão: `DJANGO_SECRET_KEY` | Chave própria para os JWT |
 | `THROTTLE_LOGIN` / `THROTTLE_REGISTRO` | não | `5/min` / `10/hour` | Limites por IP |
-| `DRF_NUM_PROXIES` | não | `1` em prod | Proxies na frente (para pegar o IP real) |
+| `DRF_NUM_PROXIES` | **sim em prod** | `2` (Traefik + nginx do app) | Proxies confiáveis na frente, para pegar o IP real no throttling |
 | `GUNICORN_WORKERS` | não | `3` | Número de workers |
 | `RODAR_MIGRATIONS` | não | `true` | `migrate` + `createcachetable` ao subir |
 | `DJANGO_SECURE_SSL_REDIRECT` | não | `True` | Redireciona HTTP → HTTPS (`False` só localmente) |
@@ -223,7 +258,7 @@ Veja o [`.env.example`](.env.example), que documenta todas. As principais:
 | `PLUGGY_TIMEOUT` | não | `20` | Timeout (s) por chamada |
 | `PLUGGY_WEBHOOK_SECRET` | sim, para o webhook | `token_urlsafe(48)` | Segredo no path da URL do webhook; vazio = webhook desligado |
 | `PLUGGY_WEBHOOK_SIGNING_SECRET` | recomendada | `whsec_...` (Dashboard → *Webhooks* → *Generate signing secret*) | Torna obrigatória a assinatura `X-Pluggy-Signature` |
-| `API_URL_PUBLICA` | sim em prod | `https://api.seudominio.com.br` | Monta a URL do webhook no connect token |
+| `API_URL_PUBLICA` | sim em prod | `https://app.seudominio.com.br` | Monta a URL do webhook no connect token (a API é acessada pelo domínio do app) |
 | `PLUGGY_DIAS_PRIMEIRA_SYNC` | não | `365` | Dias buscados na primeira sincronização de cada conta |
 | `Q_WORKERS` / `Q_POLL` / `Q_TIMEOUT` | não | `1` / `5` / `600` | Worker da fila: processos, intervalo de polling (s), tempo máximo de tarefa (s) |
 
@@ -273,9 +308,9 @@ Checklist de variáveis para o Easypanel:
 ```env
 DJANGO_SECRET_KEY=<gere uma chave aleatória longa>
 DATABASE_URL=postgres://postgres.<ref>:<senha>@aws-0-<regiao>.pooler.supabase.com:5432/postgres?sslmode=require
-DJANGO_ALLOWED_HOSTS=api.seudominio.com.br
-DJANGO_CSRF_TRUSTED_ORIGINS=https://api.seudominio.com.br
-CORS_ALLOWED_ORIGINS=https://app.seudominio.com.br
+DJANGO_ALLOWED_HOSTS=app.seudominio.com.br
+DJANGO_CSRF_TRUSTED_ORIGINS=https://app.seudominio.com.br
+DRF_NUM_PROXIES=2
 GUNICORN_WORKERS=3
 DB_CONN_MAX_AGE=60
 ```
@@ -288,10 +323,39 @@ PLUGGY_CLIENT_SECRET=<Dashboard da Pluggy>
 PLUGGY_CLIENT_SECRET_CRIADO_EM=AAAA-MM-DD
 PLUGGY_WEBHOOK_SECRET=<token_urlsafe(48)>
 PLUGGY_WEBHOOK_SIGNING_SECRET=whsec_...
-API_URL_PUBLICA=https://api.seudominio.com.br
+API_URL_PUBLICA=https://app.seudominio.com.br
 ```
 
 O restante tem padrão seguro em `config/settings/prod.py`.
+
+> Os valores acima já supõem o frontend no ar, com a API acessada **só** pelo nginx do app (veja a seção [Frontend](#frontend-nginx-mesma-origem)). Antes do frontend, a API tinha domínio próprio (`api.seudominio.com.br`) e `DRF_NUM_PROXIES=1`.
+
+### Frontend (nginx, mesma origem)
+
+O frontend é um terceiro serviço, construído a partir de `frontend/Dockerfile`: o build roda com Node e o app é servido pelo nginx sem root, na porta **8080**. O nginx também faz proxy de `/api/`, `/admin/` e `/static/` para a API pela rede interna do Easypanel. App e API ficam na **mesma origem** (`https://app.seudominio.com.br`), sem CORS.
+
+```
+iPhone ──https──▶ Traefik (Easypanel, TLS) ──▶ nginx do app :8080 ──┬─▶ arquivos do PWA
+                                                                    └─▶ /api /admin /static ──▶ API :8000
+```
+
+1. *+ Service* → **App** → nome `front` (ou outro).
+2. *Source* → **GitHub** → mesmo repositório, branch `main`, **Build Path `/frontend`**.
+3. *Build* → **Dockerfile**, com caminho `Dockerfile` (relativo ao Build Path).
+4. *Environment*: `API_UPSTREAM=http://<projeto>_<serviço-da-api>:8000`. O nome interno aparece na aba do serviço da API no Easypanel (ex.: `financeiro_api`). `NGINX_RESOLVER` tem o padrão `127.0.0.11`, o DNS interno do Docker.
+5. *Domains*: `app.seudominio.com.br`, HTTPS ligado, **porta 8080**.
+6. Deixe o Auto Deploy desligado e copie o *Deployment Trigger* para o segredo `EASYPANEL_FRONTEND_DEPLOY_WEBHOOK` do GitHub. Crie a variável de repositório `FRONTEND_URL=https://app.seudominio.com.br`.
+7. Ajuste as variáveis da API (`DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DRF_NUM_PROXIES=2`, `API_URL_PUBLICA`) e faça o deploy dela.
+8. Valide: `https://app.seudominio.com.br/versao.json`, `https://app.seudominio.com.br/api/health/`, login no app e no `/admin/`.
+9. **Depois de validar, remova o domínio público do serviço da API.** Com `DRF_NUM_PROXIES=2`, o Django pega o IP do cliente na penúltima posição do `X-Forwarded-For`. Pelo domínio direto da API só há um proxy (o Traefik) na frente, então a penúltima posição é um valor que o próprio cliente manda. Assim seria possível falsificar o IP e driblar o throttling do login e do registro. Pelo nginx do app, o cabeçalho sempre chega com as duas entradas confiáveis.
+
+O que o nginx faz (`frontend/nginx/`):
+
+- **Rotas do SPA:** fallback para `index.html`.
+- **Cache:** `/assets/*` (nome com hash) com cache de 1 ano e `immutable`; `index.html`, `sw.js`, `manifest.webmanifest` e `versao.json` sem cache.
+- **Proxy:** repassa `Host`, `X-Forwarded-For` (acrescentando o IP do Traefik) e `X-Forwarded-Proto`. O `X-Forwarded-Proto` vem do Traefik (`https`), e não do `$scheme` interno (`http`); sem isso, o `SECURE_SSL_REDIRECT` entraria em loop.
+- **Cabeçalhos de segurança nas rotas do app:** CSP só com `'self'` (sem `unsafe-inline`), `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`, COOP e HSTS. O `/admin/` e a API mantêm os cabeçalhos do Django.
+- **Versão:** `/versao.json` devolve o commit do build (`GIT_SHA`, passado como build arg pelo Easypanel, como no backend).
 
 ### Worker da fila (django-q2)
 
@@ -320,17 +384,21 @@ O Swagger em produção (`/api/docs/`) exige login: entre primeiro em `/admin/` 
 O deploy em produção é automático e **só acontece pela main com o CI verde**:
 
 ```
-PR → CI (lint, test, docker) → merge na main → CI de novo na main → job deploy
-   → webhook da API no Easypanel → build + migrate → espera o /api/health/ responder com o SHA novo
-   → webhook do worker no Easypanel (sempre depois da API, com o banco já migrado)
+PR → CI (filtrado por caminho) → merge na main → CI de novo na main
+   ├─ backend mudou  → job deploy: webhook da API → build + migrate → espera o /api/health/ com o SHA novo
+   │                   → webhook do worker (sempre depois da API, com o banco já migrado)
+   └─ frontend mudou → job deploy-frontend (depois do deploy da API, se ela também mudou)
+                       → webhook do frontend → espera o /versao.json com o SHA novo
 ```
 
-- O job `deploy` fica no mesmo workflow (`.github/workflows/ci.yml`), com `needs: [lint, test, docker]` e `if` restrito a `push` na `main`. Em PR e em outras branches ele não roda.
+- **Filtro por caminho** (job `mudancas`, com `dorny/paths-filter`): mudanças só em `frontend/` rodam `front-lint`, `front-test` e `front-build`, e não os jobs do backend. Mudanças no resto do repositório (fora `docs/` e os `.md` da raiz) rodam `lint`, `test` e `docker`, e não os do frontend. O job `api-schema` (tipos da API atualizados) roda nos dois casos. Jobs pulados aparecem como *skipped*, o que conta como aprovado na proteção de branch.
+- O job `deploy` fica no mesmo workflow (`.github/workflows/ci.yml`), com `needs: [mudancas, lint, test, docker, api-schema]` e `if` restrito a `push` na `main` com mudança no backend. Em PR e em outras branches ele não roda.
 - Usa o environment `production` e `concurrency: deploy-production` (um deploy por vez; um push novo espera o atual terminar, sem cancelar).
 - Chama o *Deployment Trigger* do Easypanel (segredo `EASYPANEL_DEPLOY_WEBHOOK`) com `curl --fail`, timeout e retry. A URL nunca é impressa.
-- **Verificação:** o Easypanel passa `GIT_SHA` como build arg nos builds por Dockerfile; o `Dockerfile` grava esse valor em `ENV GIT_SHA`, e o `/api/health/` o devolve em `versao`. O job consulta `HEALTHCHECK_URL` (variável do repositório) a cada 15 s por até 10 minutos e só passa quando `status` é `ok` e `versao` é o SHA do commit que disparou o deploy. Se nesse meio tempo a main andou e já está no ar um commit mais novo que contém este, o job também passa.
+- **Verificação:** o Easypanel passa `GIT_SHA` como build arg nos builds por Dockerfile; o `Dockerfile` grava esse valor em `ENV GIT_SHA`, e o `/api/health/` o devolve em `versao`. O job consulta `${FRONTEND_URL}/api/health/`, passando pelo nginx do app (ou `HEALTHCHECK_URL`, se `FRONTEND_URL` não existir), a cada 15 s por até 10 minutos e só passa quando `status` é `ok` e `versao` é o SHA do commit que disparou o deploy. Se nesse meio tempo a main andou e já está no ar um commit mais novo que contém este, o job também passa.
 - **Worker:** só depois que o health confirmou a versão nova da API (ou seja, depois das migrations), o job chama o *Deployment Trigger* do serviço `worker` (segredo `EASYPANEL_WORKER_DEPLOY_WEBHOOK`), com o mesmo cuidado: `curl --fail`, timeout, retry e URL nunca impressa. O worker não tem health HTTP, então o job só registra que o deploy foi disparado. Sem o segredo, o passo é pulado com um aviso e o job não falha.
-- O **Auto Deploy do Easypanel fica desligado** nos dois serviços: quem dispara o deploy é o CI. Deploy manual pelo painel continua possível em emergência, mas o caminho normal é o merge na main.
+- **Frontend:** o job `deploy-frontend` roda em push na `main` com mudança em `frontend/`, depois de `front-lint`, `front-test`, `front-build` e `api-schema` verdes. Se o backend também mudou, ele espera o job `deploy` terminar, ou seja, a API nova no ar. Ele chama o segredo `EASYPANEL_FRONTEND_DEPLOY_WEBHOOK` (`curl --fail`, retry, URL nunca impressa; sem o segredo, pula com aviso) e espera `${FRONTEND_URL}/versao.json` responder com o SHA do commit, por até 10 minutos.
+- O **Auto Deploy do Easypanel fica desligado** em todos os serviços: quem dispara o deploy é o CI. Deploy manual pelo painel continua possível em emergência, mas o caminho normal é o merge na main.
 
 ---
 
@@ -342,7 +410,14 @@ make lint      # ruff check + ruff format --check
 uv run pytest --cov   # com cobertura
 ```
 
-O CI (GitHub Actions) roda em todo push e PR: ruff, pytest contra Postgres 17, checagem de migrations pendentes e o build da imagem Docker. Em push na `main`, com tudo verde, roda também o deploy (veja [Deploy contínuo](#deploy-contínuo)).
+Frontend:
+
+```bash
+make front-test   # Vitest + Testing Library
+make front-lint   # ESLint + Prettier + tsc
+```
+
+O CI (GitHub Actions) roda em todo push e PR, filtrado por caminho. No backend: ruff, pytest contra Postgres 17, checagem de migrations pendentes e o build da imagem Docker. No frontend: lint, tipos, testes, build da imagem nginx e `nginx -t`. Nos dois: a checagem dos tipos da API. Em push na `main`, com tudo verde, roda também o deploy (veja [Deploy contínuo](#deploy-contínuo)).
 
 ---
 
@@ -363,4 +438,12 @@ config/
   api_v1.py   Rotas /api/v1/
   gunicorn.conf.py
 docker/entrypoint.sh
+frontend/     PWA em React (Vite + TypeScript); imagem própria com nginx
+  src/api/      Cliente tipado e tipos gerados do OpenAPI (schema.yaml, schema.d.ts)
+  src/auth/     Sessão JWT (renovação única), contexto e rotas protegidas
+  src/ui/       Design system (botão, cartão, campo de valor, lista, abas, estados...)
+  src/lib/      Dinheiro (centavos), datas e mês de referência
+  src/telas/    Telas
+  nginx/        Configuração do nginx (SPA, proxy da API, cabeçalhos de segurança)
+docs/design/  Telas de referência do design
 ```
