@@ -14,3 +14,6 @@ staticfiles
 docker-compose.yml
 Makefile
 *.md
+# O frontend tem a própria imagem (frontend/Dockerfile) e não entra na do backend.
+frontend
+docs

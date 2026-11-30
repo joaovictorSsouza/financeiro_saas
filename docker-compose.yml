@@ -33,7 +33,9 @@ services:
       DJANGO_SECURE_SSL_REDIRECT: "False"
       DJANGO_SESSION_COOKIE_SECURE: "False"
       DJANGO_CSRF_COOKIE_SECURE: "False"
-      DJANGO_CSRF_TRUSTED_ORIGINS: http://localhost:8000,http://127.0.0.1:8000
+      DJANGO_CSRF_TRUSTED_ORIGINS: http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080
+      # Atrás do nginx do frontend (serviço `front`): cliente → nginx → gunicorn.
+      DRF_NUM_PROXIES: "1"
       GUNICORN_WORKERS: "2"
     ports:
       - "8000:8000"
@@ -52,6 +54,19 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-financeiro}:${POSTGRES_PASSWORD:-financeiro}@postgres:5432/${POSTGRES_DB:-financeiro}
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
       RODAR_MIGRATIONS: "false"
+    depends_on:
+      api:
+        condition: service_started
+
+  # Frontend com a imagem de PRODUÇÃO (nginx), na mesma origem da API como no Easypanel:
+  # http://localhost:8080 serve o app e repassa /api/, /admin/ e /static/ para o `api`.
+  front:
+    profiles: ["api"]
+    build: ./frontend
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports:
+      - "8080:8080"
     depends_on:
       api:
         condition: service_started
