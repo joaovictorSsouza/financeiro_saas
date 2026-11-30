@@ -5,6 +5,7 @@ import pytest
 from apps.financas.tests.factories import (
     CategoriaFactory,
     ContaFinanceiraFactory,
+    OcorrenciaFactory,
     OrcamentoFactory,
     RecorrenciaFactory,
     TransacaoFactory,
@@ -31,6 +32,7 @@ def test_resumo_formato(cliente_autenticado, usuario, hoje):
         "saldo_atual",
         "receitas_mes",
         "despesas_mes",
+        "despesas_previstas",
         "comparacao_mes_anterior",
         "contas_a_pagar",
         "receitas_a_receber",
@@ -89,14 +91,28 @@ def test_dashboard_nao_mistura_usuarios(cliente_autenticado, usuario, outro_usua
     TransacaoFactory(
         usuario=outro_usuario, conta=conta, data=hoje, descricao="Fatura", valor_centavos=1
     )
+    TransacaoFactory(  # agendada: gasto previsto do outro usuário
+        usuario=outro_usuario,
+        conta=conta,
+        data=hoje + datetime.timedelta(days=3),
+        valor_centavos=7_000,
+        categoria=categoria,
+    )
     OrcamentoFactory(usuario=outro_usuario, categoria=categoria)
     RecorrenciaFactory(usuario=outro_usuario, dia_do_mes=22)
+    # "Só marcar": paga sem transação, conta como realizado só para o outro usuário.
+    OcorrenciaFactory(
+        recorrencia=RecorrenciaFactory(usuario=outro_usuario, dia_do_mes=5),
+        mes_referencia=hoje.replace(day=1),
+        status="paga",
+    )
 
     resumo = cliente_autenticado.get(RESUMO, {"mes": "2026-11"}).json()
     for campo in (
         "saldo_atual",
         "receitas_mes",
         "despesas_mes",
+        "despesas_previstas",
         "contas_a_pagar",
         "receitas_a_receber",
         "fatura_cartao",
@@ -108,4 +124,4 @@ def test_dashboard_nao_mistura_usuarios(cliente_autenticado, usuario, outro_usua
     evolucao = cliente_autenticado.get(EVOLUCAO).json()
     assert all(m["receitas"] == m["despesas"] == 0 for m in evolucao)
     # O resumo do usuário não gera ocorrências para o outro.
-    assert not outro_usuario.ocorrencias.exists()
+    assert outro_usuario.ocorrencias.count() == 1  # só a criada acima

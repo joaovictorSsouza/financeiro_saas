@@ -1,6 +1,17 @@
-import { alturasDasBarras, fatiasDaRosca } from '@/lib/graficos';
+import { alturasDasBarras, fatiasDaRosca, partesDaFatia } from '@/lib/graficos';
 
-export type FatiaRosca = { chave: string; valor: number; cor: string; rotulo: string };
+export type FatiaRosca = {
+  chave: string;
+  /** Total da fatia (realizado + previsto). */
+  valor: number;
+  /** Parte prevista do total: desenhada na mesma cor, mais clara. */
+  previsto?: number;
+  cor: string;
+  rotulo: string;
+};
+
+/** Opacidade da parte prevista (a mesma das barras de orçamento, `opacity-40`). */
+const OPACIDADE_PREVISTO = 0.4;
 
 const TAMANHO = 132;
 const RAIO = 54;
@@ -39,17 +50,39 @@ export function Rosca({
           strokeWidth={ESPESSURA}
         >
           <circle cx={TAMANHO / 2} cy={TAMANHO / 2} r={RAIO} stroke="#242A30" />
-          {desenho.map((fatia) => (
-            <circle
-              key={fatia.item.chave}
-              cx={TAMANHO / 2}
-              cy={TAMANHO / 2}
-              r={RAIO}
-              stroke={fatia.item.cor}
-              strokeDasharray={`${fatia.comprimento} ${CIRCUNFERENCIA}`}
-              strokeDashoffset={-fatia.inicio}
-            />
-          ))}
+          {desenho.map((fatia) => {
+            const { cheio, claro } = partesDaFatia(
+              fatia.comprimento,
+              fatia.valor,
+              fatia.item.previsto ?? 0,
+            );
+            return (
+              <g key={fatia.item.chave}>
+                {cheio > 0 && (
+                  <circle
+                    cx={TAMANHO / 2}
+                    cy={TAMANHO / 2}
+                    r={RAIO}
+                    stroke={fatia.item.cor}
+                    strokeDasharray={`${String(cheio)} ${String(CIRCUNFERENCIA)}`}
+                    strokeDashoffset={-fatia.inicio}
+                  />
+                )}
+                {claro > 0 && (
+                  <circle
+                    data-previsto
+                    cx={TAMANHO / 2}
+                    cy={TAMANHO / 2}
+                    r={RAIO}
+                    stroke={fatia.item.cor}
+                    strokeOpacity={OPACIDADE_PREVISTO}
+                    strokeDasharray={`${String(claro)} ${String(CIRCUNFERENCIA)}`}
+                    strokeDashoffset={-(fatia.inicio + cheio)}
+                  />
+                )}
+              </g>
+            );
+          })}
         </g>
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">

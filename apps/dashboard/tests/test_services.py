@@ -224,3 +224,135 @@ def test_evolucao_atravessa_fevereiro_e_virada_de_ano(usuario, cenario):
         (d(2027, 2, 1), 100),
         (d(2027, 3, 1), 0),
     ]
+
+
+# --- Gasto realizado x previsto -----------------------------------------------------
+
+
+def _gastos(usuario, mes=NOV, hoje=HOJE):
+    r = services.resumo(usuario, mes, hoje=hoje)
+    por_nome = {
+        i["nome"]: (i["realizado_centavos"], i["previsto_centavos"], i["total_centavos"])
+        for i in r["gastos_por_categoria"]
+    }
+    return r, por_nome
+
+
+def test_conta_fixa_nao_paga_aparece_como_prevista(usuario, cenario):
+    c = cenario
+    RecorrenciaFactory(
+        usuario=usuario, categoria=c.mercado, valor_previsto_centavos=40_000, dia_do_mes=25
+    )
+    t(usuario, c.corrente, 10_000, d(2026, 11, 3), categoria=c.lazer)
+
+    r, gastos = _gastos(usuario)
+    # Pela categoria da recorrência, somada na pai.
+    assert gastos == {"Alimentação": (0, 40_000, 40_000), "Lazer": (10_000, 0, 10_000)}
+    assert (r["despesas_mes"], r["despesas_previstas"]) == (10_000, 40_000)
+    assert [i["percentual"] for i in r["gastos_por_categoria"]] == [80.0, 20.0]
+
+
+def test_conta_fixa_paga_com_transacao_conta_uma_vez_como_realizada(usuario, cenario):
+    c = cenario
+    aluguel = RecorrenciaFactory(
+        usuario=usuario, categoria=c.lazer, valor_previsto_centavos=40_000, dia_do_mes=5
+    )
+    pagamento = t(usuario, c.corrente, 41_000, d(2026, 11, 5), categoria=c.lazer)
+    OcorrenciaFactory(recorrencia=aluguel, mes_referencia=NOV, status="paga", transacao=pagamento)
+
+    r, gastos = _gastos(usuario)
+    assert gastos == {"Lazer": (41_000, 0, 41_000)}
+    assert (r["despesas_mes"], r["despesas_previstas"]) == (41_000, 0)
+
+
+def test_conta_fixa_so_marcada_conta_como_realizada_pelo_valor_da_ocorrencia(usuario, cenario):
+    c = cenario
+    luz = RecorrenciaFactory(usuario=usuario, categoria=c.lazer, dia_do_mes=5)
+    OcorrenciaFactory(recorrencia=luz, mes_referencia=NOV, status="paga", valor_centavos=12_000)
+    # Em outubro também (comparação com o mês anterior) e em mês passado (só realizado).
+    OcorrenciaFactory(
+        recorrencia=luz, mes_referencia=d(2026, 10, 1), status="paga", valor_centavos=8_000
+    )
+
+    r, gastos = _gastos(usuario)
+    assert gastos == {"Lazer": (12_000, 0, 12_000)}
+    assert r["despesas_mes"] == 12_000
+    assert r["comparacao_mes_anterior"]["despesas"]["anterior"] == 8_000
+
+    _, gastos_out = _gastos(usuario, mes=d(2026, 10, 1))
+    assert gastos_out == {"Lazer": (8_000, 0, 8_000)}
+
+
+def test_receita_fixa_nao_entra_nos_gastos(usuario, cenario):
+    RecorrenciaFactory(usuario=usuario, tipo="receita", categoria=cenario.salario)
+    r, gastos = _gastos(usuario)
+    assert gastos == {}
+    assert r["despesas_previstas"] == 0
+
+
+def test_agendada_e_prevista_e_vira_realizada_quando_a_data_chega(usuario, cenario):
+    c = cenario
+    t(usuario, c.corrente, 9_000, d(2026, 11, 25), categoria=c.lazer)
+    t(usuario, c.corrente, 1_000, d(2026, 11, 26), "entrada", categoria=c.lazer)  # estorno
+
+    r, gastos = _gastos(usuario)
+    assert gastos == {"Lazer": (0, 8_000, 8_000)}
+    assert (r["despesas_mes"], r["despesas_previstas"]) == (0, 8_000)
+
+    r, gastos = _gastos(usuario, hoje=d(2026, 11, 25))
+    assert gastos == {"Lazer": (9_000, -1_000, 8_000)}
+
+    r, gastos = _gastos(usuario, hoje=d(2026, 11, 26))
+    assert gastos == {"Lazer": (8_000, 0, 8_000)}
+    assert (r["despesas_mes"], r["despesas_previstas"]) == (8_000, 0)
+
+
+def test_mes_passado_so_tem_realizado(usuario, cenario):
+    c = cenario
+    luz = RecorrenciaFactory(usuario=usuario, categoria=c.lazer, valor_previsto_centavos=5_000)
+    OcorrenciaFactory(recorrencia=luz, mes_referencia=d(2026, 10, 1))  # não paga
+    t(usuario, c.corrente, 3_000, d(2026, 10, 2), categoria=c.lazer)
+
+    r, gastos = _gastos(usuario, mes=d(2026, 10, 1))
+    assert gastos == {"Lazer": (3_000, 0, 3_000)}
+    assert r["despesas_previstas"] == 0
+
+
+def test_mes_futuro_tem_contas_fixas_e_agendadas_como_previsto(usuario, cenario):
+    c = cenario
+    RecorrenciaFactory(usuario=usuario, categoria=c.lazer, valor_previsto_centavos=5_000)
+    t(usuario, c.corrente, 2_000, d(2026, 12, 3), categoria=c.mercado)
+
+    r, gastos = _gastos(usuario, mes=d(2026, 12, 1))
+    assert gastos == {"Lazer": (0, 5_000, 5_000), "Alimentação": (0, 2_000, 2_000)}
+    assert (r["despesas_mes"], r["despesas_previstas"]) == (0, 7_000)
+
+
+def test_orcamento_mostra_previsto_e_pode_estourar(usuario, cenario):
+    c = cenario
+    OrcamentoFactory(usuario=usuario, categoria=c.alimentacao, limite_centavos=10_000)
+    OrcamentoFactory(usuario=usuario, categoria=c.lazer, limite_centavos=10_000)
+    t(usuario, c.corrente, 7_000, d(2026, 11, 3), categoria=c.mercado)
+    RecorrenciaFactory(
+        usuario=usuario, categoria=c.mercado, valor_previsto_centavos=4_000, dia_do_mes=28
+    )
+    t(usuario, c.corrente, 2_000, d(2026, 11, 3), categoria=c.lazer)
+    t(usuario, c.corrente, 3_000, d(2026, 11, 27), categoria=c.lazer)  # agendada
+
+    orcs = services.resumo(usuario, NOV, hoje=HOJE)["orcamentos"]
+    resumido = [
+        (
+            o["nome"],
+            o["gasto_centavos"],
+            o["previsto_centavos"],
+            o["percentual"],
+            o["percentual_com_previsto"],
+            o["pode_estourar"],
+        )
+        for o in orcs
+    ]
+    assert resumido == [
+        ("Alimentação", 7_000, 4_000, 70.0, 110.0, True),
+        ("Lazer", 2_000, 3_000, 20.0, 50.0, False),
+    ]
+    assert orcs[0]["restante_centavos"] == 3_000

@@ -15,7 +15,7 @@ import { dehydrate, hydrate, type DehydratedState, type QueryClient } from '@tan
 
 const CHAVE = 'financeiro.cache';
 /** Mude quando o formato das respostas mudar de um jeito incompatível. */
-const VERSAO = 1;
+const VERSAO = 2; // 2: gastos e orçamentos com realizado e previsto (fix/gastos-previstos).
 export const IDADE_MAXIMA_MS = 24 * 60 * 60 * 1000;
 const ESPERA_GRAVACAO_MS = 1000;
 const GRUPOS = new Set([

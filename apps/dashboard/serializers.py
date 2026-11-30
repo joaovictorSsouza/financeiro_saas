@@ -21,8 +21,14 @@ class GastoCategoriaSerializer(serializers.Serializer):
     nome = serializers.CharField()
     icone = serializers.CharField()
     cor = serializers.CharField()
-    total_centavos = serializers.IntegerField()
-    percentual = serializers.FloatField(allow_null=True)
+    realizado_centavos = serializers.IntegerField(
+        help_text="Saídas até hoje - estornos + contas fixas marcadas como pagas sem transação."
+    )
+    previsto_centavos = serializers.IntegerField(
+        help_text="Agendadas do mês + contas fixas não pagas do mês (zero em mês passado)."
+    )
+    total_centavos = serializers.IntegerField(help_text="Realizado + previsto.")
+    percentual = serializers.FloatField(allow_null=True, help_text="Do total de todas.")
 
 
 class ProximaContaSerializer(serializers.Serializer):
@@ -37,10 +43,13 @@ class OrcamentoResumoSerializer(serializers.Serializer):
     orcamento = serializers.UUIDField()
     categoria = serializers.UUIDField()
     nome = serializers.CharField()
-    gasto_centavos = serializers.IntegerField()
+    gasto_centavos = serializers.IntegerField(help_text="Realizado.")
+    previsto_centavos = serializers.IntegerField()
     limite_centavos = serializers.IntegerField()
-    restante_centavos = serializers.IntegerField()
-    percentual = serializers.FloatField()
+    restante_centavos = serializers.IntegerField(help_text="Limite - realizado.")
+    percentual = serializers.FloatField(help_text="Realizado / limite: define a faixa.")
+    percentual_com_previsto = serializers.FloatField()
+    pode_estourar = serializers.BooleanField(help_text="Realizado + previsto passa do limite.")
 
 
 class MaiorGastoSerializer(serializers.Serializer):
@@ -153,7 +162,13 @@ class ResumoSerializer(serializers.Serializer):
     mes = serializers.DateField()
     saldo_atual = serializers.IntegerField()
     receitas_mes = serializers.IntegerField()
-    despesas_mes = serializers.IntegerField()
+    despesas_mes = serializers.IntegerField(
+        help_text="Gasto realizado: saídas até hoje - estornos + contas fixas marcadas como "
+        "pagas sem transação."
+    )
+    despesas_previstas = serializers.IntegerField(
+        help_text="Agendadas do mês + contas fixas não pagas do mês (zero em mês passado)."
+    )
     comparacao_mes_anterior = ComparacaoMesAnteriorSerializer()
     contas_a_pagar = serializers.IntegerField()
     receitas_a_receber = serializers.IntegerField()

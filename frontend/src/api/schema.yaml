@@ -2444,18 +2444,30 @@ components:
           type: string
         cor:
           type: string
+        realizado_centavos:
+          type: integer
+          description: Saídas até hoje - estornos + contas fixas marcadas como pagas
+            sem transação.
+        previsto_centavos:
+          type: integer
+          description: Agendadas do mês + contas fixas não pagas do mês (zero em mês
+            passado).
         total_centavos:
           type: integer
+          description: Realizado + previsto.
         percentual:
           type: number
           format: double
           nullable: true
+          description: Do total de todas.
       required:
       - categoria
       - cor
       - icone
       - nome
       - percentual
+      - previsto_centavos
+      - realizado_centavos
       - total_centavos
     ItemDivisaoRequest:
       type: object
@@ -2825,13 +2837,24 @@ components:
           type: string
         gasto_centavos:
           type: integer
+          description: Realizado.
+        previsto_centavos:
+          type: integer
         limite_centavos:
           type: integer
         restante_centavos:
           type: integer
+          description: Limite - realizado.
         percentual:
           type: number
           format: double
+          description: 'Realizado / limite: define a faixa.'
+        percentual_com_previsto:
+          type: number
+          format: double
+        pode_estourar:
+          type: boolean
+          description: Realizado + previsto passa do limite.
       required:
       - categoria
       - gasto_centavos
@@ -2839,6 +2862,9 @@ components:
       - nome
       - orcamento
       - percentual
+      - percentual_com_previsto
+      - pode_estourar
+      - previsto_centavos
       - restante_centavos
     OrigemEnum:
       enum:
@@ -3573,6 +3599,12 @@ components:
           type: integer
         despesas_mes:
           type: integer
+          description: 'Gasto realizado: saídas até hoje - estornos + contas fixas
+            marcadas como pagas sem transação.'
+        despesas_previstas:
+          type: integer
+          description: Agendadas do mês + contas fixas não pagas do mês (zero em mês
+            passado).
         comparacao_mes_anterior:
           $ref: '#/components/schemas/ComparacaoMesAnterior'
         contas_a_pagar:
@@ -3627,6 +3659,7 @@ components:
       - conexoes_bancarias
       - contas_a_pagar
       - despesas_mes
+      - despesas_previstas
       - fatura_cartao
       - fim_do_mes
       - gastos_por_categoria

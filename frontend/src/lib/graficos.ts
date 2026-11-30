@@ -32,6 +32,34 @@ export function fatiasDaRosca<T>(
   });
 }
 
+/**
+ * Divide o comprimento de uma fatia em realizado (cor cheia) e previsto (mesma cor, mais
+ * clara). O previsto fica entre 0 e o total; o realizado é o resto.
+ */
+export function partesDaFatia(
+  comprimento: number,
+  total: number,
+  previsto: number,
+): { cheio: number; claro: number } {
+  if (total <= 0) return { cheio: 0, claro: 0 };
+  const fracao = Math.min(Math.max(previsto, 0), total) / total;
+  const claro = comprimento * fracao;
+  return { cheio: comprimento - claro, claro };
+}
+
+/**
+ * Larguras (0 a 100) da barra de orçamento: o realizado cheio e o previsto claro logo
+ * depois, sem passar do fim da barra.
+ */
+export function partesDaBarra(
+  percentual: number,
+  percentualPrevisto = 0,
+): { cheio: number; claro: number } {
+  const cheio = Math.max(0, Math.min(100, percentual));
+  const claro = Math.max(0, Math.min(100 - cheio, percentualPrevisto));
+  return { cheio, claro };
+}
+
 /** Mantém os `maximo - 1` maiores e junta o resto num item "Outros". */
 export function agruparMenores<T extends { total_centavos: number }>(
   itens: readonly T[],

@@ -1047,8 +1047,16 @@ export interface components {
             nome: string;
             icone: string;
             cor: string;
+            /** @description Saídas até hoje - estornos + contas fixas marcadas como pagas sem transação. */
+            realizado_centavos: number;
+            /** @description Agendadas do mês + contas fixas não pagas do mês (zero em mês passado). */
+            previsto_centavos: number;
+            /** @description Realizado + previsto. */
             total_centavos: number;
-            /** Format: double */
+            /**
+             * Format: double
+             * @description Do total de todas.
+             */
             percentual: number | null;
         };
         ItemDivisaoRequest: {
@@ -1229,11 +1237,21 @@ export interface components {
             /** Format: uuid */
             categoria: string;
             nome: string;
+            /** @description Realizado. */
             gasto_centavos: number;
+            previsto_centavos: number;
             limite_centavos: number;
+            /** @description Limite - realizado. */
             restante_centavos: number;
-            /** Format: double */
+            /**
+             * Format: double
+             * @description Realizado / limite: define a faixa.
+             */
             percentual: number;
+            /** Format: double */
+            percentual_com_previsto: number;
+            /** @description Realizado + previsto passa do limite. */
+            pode_estourar: boolean;
         };
         /**
          * @description * `manual` - Manual
@@ -1637,7 +1655,10 @@ export interface components {
             mes: string;
             saldo_atual: number;
             receitas_mes: number;
+            /** @description Gasto realizado: saídas até hoje - estornos + contas fixas marcadas como pagas sem transação. */
             despesas_mes: number;
+            /** @description Agendadas do mês + contas fixas não pagas do mês (zero em mês passado). */
+            despesas_previstas: number;
             comparacao_mes_anterior: components["schemas"]["ComparacaoMesAnterior"];
             contas_a_pagar: number;
             receitas_a_receber: number;

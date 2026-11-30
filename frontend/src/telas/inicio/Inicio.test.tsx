@@ -134,6 +134,8 @@ describe('Dashboard', () => {
             nome: 'Moradia',
             icone: '',
             cor: '',
+            realizado_centavos: 6000,
+            previsto_centavos: 0,
             total_centavos: 6000,
             percentual: 60,
           },
@@ -142,6 +144,8 @@ describe('Dashboard', () => {
             nome: 'Sem categoria',
             icone: '',
             cor: '',
+            realizado_centavos: 4000,
+            previsto_centavos: 0,
             total_centavos: 4000,
             percentual: 40,
           },
@@ -157,6 +161,119 @@ describe('Dashboard', () => {
       '/transacoes?sem_categoria=1',
     );
     expect(screen.getByRole('img', { name: /Gastos por categoria/ })).toBeInTheDocument();
+  });
+
+  it('gastos previstos: card de despesas, rosca e legenda', async () => {
+    abrir(
+      resumo({
+        despesas_mes: 30000,
+        despesas_previstas: 70000,
+        gastos_por_categoria: [
+          {
+            categoria: 'cat-mor',
+            nome: 'Moradia',
+            icone: '',
+            cor: '',
+            realizado_centavos: 0,
+            previsto_centavos: 60000,
+            total_centavos: 60000,
+            percentual: 60,
+          },
+          {
+            categoria: 'cat-ali',
+            nome: 'Alimentação',
+            icone: '',
+            cor: '',
+            realizado_centavos: 30000,
+            previsto_centavos: 10000,
+            total_centavos: 40000,
+            percentual: 40,
+          },
+        ],
+      }),
+    );
+    expect(
+      await screen.findByText(
+        (_, el) => el?.tagName === 'SPAN' && /^gasto \+ R\$\s700 previsto$/.test(el.textContent),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Moradia: R\$\s600,00, 60%, R\$\s600,00 previsto/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Alimentação: R\$\s400,00, 40%, R\$\s100,00 previsto/ }),
+    ).toBeInTheDocument();
+    const rosca = screen.getByRole('img', { name: /Gastos por categoria/ });
+    const centro = within(rosca.parentElement!);
+    expect(centro.getByText('gasto + previsto')).toBeInTheDocument();
+    expect(centro.getByText(/R\$\s1\.000/)).toBeInTheDocument();
+    // Moradia só previsto (1 arco claro); Alimentação realizado + previsto (cheio + claro).
+    expect(rosca.querySelectorAll('circle[data-previsto]')).toHaveLength(2);
+  });
+
+  it('sem previsto (mês passado): só o realizado', async () => {
+    abrir(
+      resumo({
+        despesas_mes: 10000,
+        despesas_previstas: 0,
+        gastos_por_categoria: [
+          {
+            categoria: 'cat-mor',
+            nome: 'Moradia',
+            icone: '',
+            cor: '',
+            realizado_centavos: 10000,
+            previsto_centavos: 0,
+            total_centavos: 10000,
+            percentual: 100,
+          },
+        ],
+      }),
+    );
+    expect(await screen.findByText('gasto')).toBeInTheDocument();
+    expect(screen.queryByText(/R\$.*previsto/)).not.toBeInTheDocument();
+    const rosca = screen.getByRole('img', { name: /Gastos por categoria/ });
+    expect(rosca.querySelectorAll('circle[data-previsto]')).toHaveLength(0);
+  });
+
+  it('orçamento com previsto: barra clara e "pode estourar"', async () => {
+    const orcamento = {
+      orcamento: 'b1',
+      categoria: 'cat-ali',
+      nome: 'Alimentação',
+      gasto_centavos: 70000,
+      previsto_centavos: 40000,
+      limite_centavos: 100000,
+      restante_centavos: 30000,
+      percentual: 70,
+      percentual_com_previsto: 110,
+      pode_estourar: true,
+    };
+    abrir(
+      resumo({
+        orcamentos: [
+          orcamento,
+          {
+            ...orcamento,
+            orcamento: 'b2',
+            categoria: 'cat-mor',
+            nome: 'Moradia',
+            gasto_centavos: 120000,
+            previsto_centavos: 10000,
+            restante_centavos: -20000,
+            percentual: 120,
+            percentual_com_previsto: 130,
+          },
+        ],
+      }),
+    );
+    const barra = await screen.findByRole('progressbar', { name: 'Orçamento de Alimentação' });
+    expect(barra).toHaveAttribute('aria-valuenow', '70');
+    expect(barra).toHaveAttribute('aria-valuetext', '70%, 110% com o previsto');
+    expect(barra.querySelector('[data-previsto]')).toHaveStyle({ width: '30%' });
+    // Já estourado: não repete "pode estourar".
+    expect(screen.getAllByText('pode estourar')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: /Alimentação.*pode estourar/ })).toBeInTheDocument();
   });
 
   it('esconde alertas da Pluggy e mostra os demais', async () => {
@@ -201,9 +318,12 @@ describe('Dashboard', () => {
             categoria: 'cat-ali',
             nome: 'Alimentação',
             gasto_centavos: 148000,
+            previsto_centavos: 0,
             limite_centavos: 160000,
             restante_centavos: 12000,
             percentual: 92.5,
+            percentual_com_previsto: 92.5,
+            pode_estourar: false,
           },
         ],
         maiores_gastos: [
