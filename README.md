@@ -286,6 +286,8 @@ postgres://postgres.<ref-do-projeto>:<senha>@aws-0-<regiao>.pooler.supabase.com:
 
 Se a senha tiver caracteres especiais (`@`, `:`, `/`, `#`...), codifique-os em URL (ex.: `@` → `%40`).
 
+O projeto fica em **São Paulo (`sa-east-1`)**, perto da VPS: cada query paga a ida e volta até o banco. Para mudar de projeto ou de região, siga o roteiro [docs/migracao-banco-sp.md](docs/migracao-banco-sp.md). Ele usa `scripts/migrar_banco.sh`, que copia o `public` com conferência e pode ser testado localmente com `scripts/testar_migracao_local.sh`.
+
 > **Transaction pooler (porta 6543):** se um dia for usado, é obrigatório definir `DB_DISABLE_SERVER_SIDE_CURSORS=True` e `DB_CONN_MAX_AGE=0`.
 
 Usamos o Supabase **apenas como Postgres**: nada de Supabase Auth, Storage ou supabase-py.
