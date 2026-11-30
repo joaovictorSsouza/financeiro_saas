@@ -80,6 +80,17 @@ No modo `make up-api` a imagem roda com os settings de produção, mas o serviç
 
 O app fica em `frontend/`. Ele é um PWA em React: no iPhone, abra o endereço no Safari e use **Compartilhar → Adicionar à Tela de Início**. Ele abre em tela cheia (`display: standalone`), respeita o notch e a barra de gestos, e o shell do app funciona offline.
 
+**O que tem no app:**
+- **Primeiro acesso:** contas manuais com saldo inicial, depois salário e contas fixas (opcional).
+- **Início:** dashboard do mês.
+- **Transações:** lista por dia com busca e filtros, edição, troca de categoria com sugestão de regra e opção de ignorar.
+- **"+":** lançamento rápido.
+- **Contas:** contas do mês (marcar como paga já lança o pagamento) e o cadastro de contas e receitas fixas.
+- **Ajustes → Minhas contas.**
+- **Análises** chega numa próxima versão.
+
+A integração bancária (Pluggy) está desligada no app: os lançamentos são manuais.
+
 **Requisitos:** Node 22 (`frontend/.nvmrc`; com nvm: `nvm use` dentro de `frontend/`) e pnpm. A versão do pnpm vem do `packageManager` do `package.json`; ative com `corepack enable`.
 
 ```bash
