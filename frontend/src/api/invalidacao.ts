@@ -64,9 +64,13 @@ export function invalidarAposTransacao(
 ): Promise<unknown> {
   if (datas.length === 0) {
     return Promise.all(
-      [chaves.transacoes, chaves.contas, chaves.dashboard, chaves.ocorrencias].map((queryKey) =>
-        cliente.invalidateQueries({ queryKey }),
-      ),
+      [
+        chaves.transacoes,
+        chaves.contas,
+        chaves.dashboard,
+        chaves.ocorrencias,
+        chaves.orcamentos,
+      ].map((queryKey) => cliente.invalidateQueries({ queryKey })),
     );
   }
   const meses = mesesDasDatas(datas);
@@ -95,6 +99,12 @@ export function invalidarAposTransacao(
       queryKey: chaves.ocorrencias,
       predicate: (q) => chaveComMes(q, casamento, 1),
     }),
+    // Gasto realizado e previsto dos orçamentos do mês (e a prévia das regras).
+    cliente.invalidateQueries({
+      queryKey: chaves.orcamentos,
+      predicate: (q) => chaveComMes(q, meses, 1),
+    }),
+    cliente.invalidateQueries({ queryKey: ['regras', 'previa'] }),
   ]);
 }
 
@@ -102,6 +112,8 @@ export function invalidarAposTransacao(
 export function invalidarAposOcorrencia(cliente: QueryClient, mes: Mes): Promise<unknown> {
   return Promise.all([
     cliente.invalidateQueries({ queryKey: chaves.ocorrenciasDoMes(mes) }),
+    // "Só marcar" conta como gasto realizado; desmarcar volta a previsto.
+    cliente.invalidateQueries({ queryKey: chaves.orcamentosDoMes(mes) }),
     cliente.invalidateQueries({ queryKey: ['dashboard', 'resumo'] }),
     cliente.invalidateQueries({ queryKey: ['dashboard', 'fim-do-mes'] }),
   ]);

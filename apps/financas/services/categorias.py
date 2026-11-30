@@ -20,16 +20,16 @@ CATEGORIAS_PADRAO_GASTO = [
     ),
     ("Transporte", "car", "#6BC4F3", []),
     ("Saúde", "cross.case", "#FF8A6B", []),
-    ("Lazer", "gamecontroller", "#B79BFF", []),
+    ("Lazer", "face.smiling", "#B79BFF", []),
     ("Compras", "bag", "#F39BCF", []),
-    ("Assinaturas", "repeat", "#8FA2FF", []),
+    ("Assinaturas", "tv", "#8FA2FF", []),
     ("Educação", "book", "#6BE3C4", []),
     ("Outros", "ellipsis.circle", "#8C97A2", []),
 ]
 CATEGORIAS_PADRAO_RECEITA = [
     ("Salário", "banknote", "#C6F36B", []),
     # "Outros" já existe como gasto e a unicidade é por (usuario, nome, categoria_pai).
-    ("Outras receitas", "ellipsis.circle", "#8FD36B", []),
+    ("Outras receitas", "wallet.pass", "#8FD36B", []),
 ]
 
 

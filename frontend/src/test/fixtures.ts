@@ -78,6 +78,7 @@ export function transacao(parcial: Partial<Transacao> & { id: string }): Transac
     ignorada: false,
     ignorada_definida_manualmente: false,
     observacao: '',
+    alerta_orcamento: null,
     estorno: false,
     transacao_pai: null,
     dividida: false,

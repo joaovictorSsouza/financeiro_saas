@@ -57,12 +57,15 @@ def test_comando_com_usuario_inexistente():
 def test_migration_leva_as_cores_padrao_para_a_paleta_do_design(usuario):
     migracao = importlib.import_module("apps.financas.migrations.0011_cores_das_categorias_padrao")
     original = Categoria.objects.create(usuario=usuario, nome="Moradia", cor="#8D6E63")
-    trocada = Categoria.objects.create(usuario=usuario, nome="Lazer", cor="#123456")
+    trocada = Categoria.objects.create(
+        usuario=usuario, nome="Lazer", cor="#123456", icone="gamecontroller"
+    )
     outra = Categoria.objects.create(usuario=usuario, nome="Pets", cor="#8D6E63")
     migracao.trocar(apps, None)
     for c in (original, trocada, outra):
         c.refresh_from_db()
     assert (original.cor, trocada.cor, outra.cor) == ("#C6F36B", "#123456", "#8D6E63")
+    assert trocada.icone == "face.smiling"
     migracao.desfazer(apps, None)
     original.refresh_from_db()
     assert original.cor == "#8D6E63"

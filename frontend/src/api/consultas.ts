@@ -21,6 +21,9 @@ export type EvolucaoMes = Esquemas['EvolucaoMes'];
 export type FimDoMes = Esquemas['FimDoMes'];
 export type DetalhamentoFimDoMes = Esquemas['DetalhamentoFimDoMes'];
 export type Fatura = Esquemas['Fatura'];
+export type Regra = Esquemas['RegraCategoria'];
+export type OrcamentoDoMes = Esquemas['OrcamentoResumo'];
+export type PreviaRegra = Esquemas['PreviaRegraRequest'];
 
 /** Listas pequenas (contas, categorias, recorrências) vêm numa página só. */
 const PAGINA_GRANDE = 200;
@@ -68,6 +71,12 @@ export const chaves = {
   /** Fica sob "contas": muda junto com o saldo do cartão. */
   fatura: (conta: string) => ['contas', conta, 'fatura'] as const,
   evolucao: (ate: Mes) => ['dashboard', 'evolucao', ate] as const,
+  regras: ['regras'] as const,
+  listaRegras: ['regras', 'lista'] as const,
+  previaRegra: (previa: PreviaRegra) => ['regras', 'previa', previa] as const,
+  /** Orçamentos com o gasto realizado e o previsto (mudam com as transações do mês). */
+  orcamentos: ['orcamentos'] as const,
+  orcamentosDoMes: (mes: Mes) => ['orcamentos', mes] as const,
 };
 
 export const consultas = {
@@ -220,6 +229,39 @@ export const consultas = {
         ),
       placeholderData: keepPreviousData,
     }),
+
+  /** Regras na ordem em que valem (maior prioridade primeiro). */
+  regras: () =>
+    queryOptions({
+      queryKey: chaves.listaRegras,
+      queryFn: async ({ signal }) =>
+        exigir(
+          await api.GET('/api/v1/regras/', {
+            params: { query: { page_size: PAGINA_GRANDE } },
+            signal,
+          }),
+        ).results,
+    }),
+
+  /** Quantas transações existentes a regra pegaria (não grava nada). */
+  previaRegra: (previa: PreviaRegra) =>
+    queryOptions({
+      queryKey: chaves.previaRegra(previa),
+      queryFn: async ({ signal }) =>
+        exigir(await api.POST('/api/v1/regras/previa/', { body: previa, signal })),
+      staleTime: 30_000,
+      placeholderData: keepPreviousData,
+    }),
+
+  orcamentos: (mes: Mes) =>
+    queryOptions({
+      queryKey: chaves.orcamentosDoMes(mes),
+      queryFn: async ({ signal }) =>
+        exigir(
+          await api.GET('/api/v1/dashboard/orcamentos/', { params: { query: { mes } }, signal }),
+        ),
+      placeholderData: keepPreviousData,
+    }),
 };
 
 export const useMe = () => useQuery(consultas.me());
@@ -229,3 +271,5 @@ export const useTransacoes = (filtros: FiltrosTransacoes) =>
   useInfiniteQuery(consultas.transacoes(filtros));
 export const useRecorrencias = () => useQuery(consultas.recorrencias());
 export const useOcorrencias = (mes: Mes) => useQuery(consultas.ocorrencias(mes));
+export const useRegras = () => useQuery(consultas.regras());
+export const useOrcamentos = (mes: Mes) => useQuery(consultas.orcamentos(mes));

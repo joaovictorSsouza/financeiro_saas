@@ -1,5 +1,6 @@
 """Leva as cores das categorias padrão para a paleta do design (o app passa a usar a cor
-salva). Só muda as que ainda têm a cor original: quem já trocou a cor não é afetado."""
+salva) e os ícones que o design desenha diferente. Só muda o que ainda está como o original:
+quem já trocou não é afetado."""
 
 from django.db import migrations
 
@@ -22,10 +23,20 @@ TROCAS = {
 }
 
 
+# nome: (ícone antigo, ícone novo), nomes de SF Symbols
+ICONES = {
+    "Lazer": ("gamecontroller", "face.smiling"),
+    "Assinaturas": ("repeat", "tv"),
+    "Outras receitas": ("ellipsis.circle", "wallet.pass"),
+}
+
+
 def trocar(apps, schema_editor, de=0, para=1):
     Categoria = apps.get_model("financas", "Categoria")
     for nome, cores in TROCAS.items():
         Categoria.objects.filter(nome=nome, cor__iexact=cores[de]).update(cor=cores[para])
+    for nome, icones in ICONES.items():
+        Categoria.objects.filter(nome=nome, icone=icones[de]).update(icone=icones[para])
 
 
 def desfazer(apps, schema_editor):
