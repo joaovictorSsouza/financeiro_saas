@@ -56,7 +56,17 @@ App de finanças pessoais em **monorepo**: a API (Django) fica na raiz e o front
 - **Mês de referência** é sempre uma `date` no dia 1. A API recebe `?mes=AAAA-MM`. Os utilitários ficam em `apps/financas/datas.py`. Vencimento no dia 31 em mês curto cai no último dia do mês.
 - **Categoria:** no máximo 2 níveis, e a subcategoria tem o mesmo `tipo` da pai. Única por `(usuario, nome, categoria_pai)` com `nulls_distinct=False`. Por isso a receita padrão "Outros" se chama **"Outras receitas"** (já existe "Outros" de gasto). As categorias padrão são criadas pelo sinal `accounts.signals.usuario_registrado`, enviado pelo registro por convite; o `accounts` não importa o `financas`.
 - **Conta:** com `pluggy_account_id` vazio (`""`) é manual. Os ids da Pluggy (`conexao_pluggy_id`, `pluggy_account_id`, `pluggy_transaction_id`) são texto (`CharField(max_length=64, blank=True, default="")`), porque o formato é de terceiros. `""` significa "sem Pluggy", e a unicidade é condicional (`condition=~Q(campo="")`). Não use `null` em `CharField`. Conta com transações não é apagada sozinha (`RESTRICT`, o mesmo de `Recorrencia.categoria`): desative. Use `RESTRICT` em vez de `PROTECT` em FKs de domínio, para não bloquear a exclusão do usuário inteiro.
-- **Saldo:** nas contas manuais, `saldo_centavos` é ajustado pelos serviços de transação (criar, editar, apagar), inclusive para transações ignoradas. Em conta Pluggy o saldo vem do banco.
+- **Saldo (âncora, sem saldo armazenado nas contas manuais):** `services/saldos.py`.
+  - Conta manual: `saldo_inicial_centavos` é a âncora, o saldo "antes de todas as transações cadastradas". O saldo numa data X é a âncora + o efeito das transações com `data <= X`, contando as ignoradas e sem as partes de divisão. Os serviços de transação **não** mexem mais em saldo.
+  - Conta da Pluggy: `saldo_centavos` é o saldo de hoje vindo do banco. Para outras datas, a âncora equivalente é esse saldo menos as transações até hoje. Em conta manual, a coluna `saldo_centavos` não é mais usada.
+  - Na API, `saldo_centavos` é o **saldo de hoje**, anotado por `com_saldo` na mesma query. Informar o saldo de uma conta manual ajusta a âncora (`definir_saldo_hoje`). A migration `financas.0010` criou as âncoras sem mudar o saldo de hoje, a não ser pelas transações de data futura, que saíram dele.
+- **Transação agendada:** é a que tem `data > hoje`. O campo `agendada` sai na API, e o frontend mostra o selo. Ela entra na projeção, mas só mexe no saldo quando a data chega (sem job). Uma ocorrência quitada por uma transação agendada aparece com o status calculado `agendada`. Ao criar ou editar uma transação, os meses do atual em diante a ±5 dias são preparados antes do casamento, para uma agendada quitar a ocorrência em vez de contar duas vezes.
+- **Transferência entre contas próprias ("Pagar fatura"):** `POST /transferencias/` e `services/transferencias.py`.
+  - Cria a saída na origem e a entrada no destino, as duas `ignorada=True`, sem categoria e com o mesmo `transferencia` (UUID).
+  - Valor e data valem para as duas pernas, e apagar uma apaga a outra. Tipo, categoria e `ignorada` ficam travados, e a transferência não pode ser dividida.
+  - A origem não pode ser cartão.
+  - Pagar a fatura é uma transferência para o cartão. Com data futura, as duas pernas ficam agendadas.
+- **Cartão:** `dia_fechamento` e `dia_vencimento`, opcionais e só para cartão (os dois juntos, de 1 a 31). A fatura que vence em V fecha no dia de fechamento do mesmo mês, se o fechamento for antes do vencimento, ou do mês anterior. Sem os dias, vale o mês civil (fecha e vence no último dia).
 - **Transação:** `valor_centavos` é sempre positivo, e o sentido vai em `tipo`.
   - Saída com categoria de receita é inválida.
   - **Entrada com categoria de gasto é estorno:** abate o gasto da categoria, os orçamentos e as despesas, e não entra em receitas.
@@ -65,14 +75,28 @@ App de finanças pessoais em **monorepo**: a API (Django) fica na raiz e o front
 - **Regras:** comparam `descricao_original` e `descricao`, sem acentos e sem caixa (`services/texto.normalizar`). Vence a maior `prioridade`; no empate, a mais antiga. Ao corrigir a categoria, a resposta traz `sugestao_regra`, mas nada é criado.
 - **Ocorrências:**
   - No banco o status é só `prevista` ou `paga`; "atrasada" é calculado na leitura.
-  - **GET não escreve no banco.** O marcador `MesPreparado(usuario, mes_referencia)` diz que o mês já foi gerado e casado. Na leitura (`/ocorrencias/`, `/dashboard/resumo/`), `preparar_meses` faz um único SELECT nos marcadores e só gera, casa e marca os meses que faltam. Também geram: `sincronizar_recorrencia` (o mês atual **e todos os meses já marcados**) e a rotina diária do worker (`financas.tarefas.tarefa_preparo_diario`, 3h: mês atual e o seguinte, agendada pela migration `financas.0008`). `gerar_ocorrencias` continua idempotente. `casar_ocorrencias` roda ao criar ou editar transação, ao marcar ou desmarcar, e ao preparar um mês.
+  - **GET não escreve no banco.** O marcador `MesPreparado(usuario, mes_referencia)` diz que o mês já foi gerado e casado. Na leitura (`/ocorrencias/`, `/dashboard/resumo/`), `preparar_meses` faz um único SELECT nos marcadores e só gera, casa e marca os meses que faltam. Também geram: `sincronizar_recorrencia` (o mês atual **e todos os meses já marcados**) e a rotina diária do worker (`financas.tarefas.tarefa_preparo_diario`, 3h: o mês atual e os 3 seguintes, que são os da projeção; agendada pela migration `financas.0008`). `gerar_ocorrencias` continua idempotente. `casar_ocorrencias` roda ao criar ou editar transação, ao marcar ou desmarcar, e ao preparar um mês.
   - Criar uma recorrência gera o mês atual. Editar atualiza as previstas do mês atual em diante. Desativar apaga as previstas que ainda não venceram; definir `fim` apaga as previstas depois do fim. **Pagas nunca mudam.**
   - `Ocorrencia.transacao` é OneToOne: uma transação quita no máximo uma ocorrência. Desmarcar desliga `casamento_automatico`, para não vincular de novo sozinho.
 - **Dashboard:**
   - As somas usam transações não ignoradas e não divididas.
-  - `saldo_atual` exclui cartão.
-  - `fatura_cartao` é, por ora, a soma das saídas dos cartões no mês.
-  - `saldo_previsto_fim_mes` é nulo para meses passados.
+  - `saldo_atual` é o saldo de hoje das contas ativas que não são cartão.
+  - `fatura_cartao` continua sendo a soma das saídas dos cartões no mês (o card de receitas e despesas). A fatura que sai da conta está em `fim_do_mes.faturas`.
+  - **Planejamento** (`apps/dashboard/projecao.py`, classe `Planejamento`):
+    - Carrega tudo em 3 queries: contas, a linha do tempo das transações agregada por dia e as ocorrências previstas. O resto é Python. O resumo fica em ≤ 11 queries mesmo com a projeção (há teste).
+    - **Fim de um mês M atual ou futuro (projetado, acumula os meses do meio):** saldo de hoje + agendadas nas contas de caixa (T < data ≤ fim de M) + receitas previstas − contas previstas (ocorrências não pagas de M ou antes) − faturas que vencem de hoje até o fim de M.
+    - **Mês passado:** o saldo real no último dia. `saldo_previsto_fim_mes` é igual a `fim_do_mes.saldo_fim` e nunca é nulo.
+    - **Fatura que vence em V e fecha em C:** a dívida do cartão em C − as entradas no cartão entre C e V (pagamentos e estornos, reais ou agendados) − o que a projeção já deu como pago nas faturas anteriores. Nunca é negativa. Faturas vencidas antes de hoje contam como pagas.
+    - **Atrasadas de meses anteriores** (ocorrências não pagas) entram na projeção e aparecem destacadas no mês atual, mas só a partir do mês em que a recorrência foi cadastrada (os meses antes disso são histórico).
+    - **Detalhamento:** saldo no início + receitas − contas e gastos − faturas + atrasadas (receitas − contas) + outros = saldo no fim. "Outros" são as ignoradas e as transferências entre contas de caixa. Ele fecha sempre (há teste).
+    - `a_pagar = 0` é o "Tudo pago": sem agendadas, contas ou faturas a pagar até o fim do mês.
+    - `proximos_meses` traz a projeção do fim dos 3 meses seguintes. `GET /dashboard/fim-do-mes/?mes=` lista o que entrou no cálculo, e `GET /contas/{id}/fatura/` dá a próxima fatura do cartão (para o "Pagar fatura").
+    - **Limitações conhecidas:**
+      - pagamento de fatura lançado como saída comum, e não como transferência, conta duas vezes (o alerta `fatura_nao_ignorada` avisa);
+      - não há juros nem rotativo;
+      - parcelamento é lançado parcela a parcela;
+      - uma conta fixa paga no cartão sai na data da ocorrência, não na fatura, até ser lançada;
+      - agendada e ocorrência fora da tolerância do casamento (±10%, ±5 dias) contam duas vezes até o usuário vincular.
   - `proximas_contas` é relativo a hoje (7 dias).
   - `alertas` sinaliza um possível pagamento de fatura na corrente sem `ignorada` (com a Pluggy, isso vira exceção: a sincronização já ignora), conexões com problema ou consentimento vencendo e, só para superusuários, o `client_secret` da Pluggy vencendo ou vencido.
 - **Transação do banco:** `status` é `postada` ou `pendente`. As pendentes entram nas somas, e o frontend mostra o selo. Editar `ignorada` pela API marca `ignorada_definida_manualmente`.
@@ -174,7 +198,9 @@ PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com
     - O cadastro de recorrências fica no "+" do topo; a lista completa fica em `/contas/fixas`.
   - **Dashboard:**
     - Os alertas da Pluggy (`conexao_com_problema`, `consentimento_vencendo`, `pluggy_segredo_*`) e a última sincronização não aparecem.
-    - Em mês passado (`saldo_previsto_fim_mes` nulo), o destaque é o resultado do mês.
+    - **Card principal (PR `feat/planejamento-mensal`):** "Quanto vou ter no fim de <mês>" (no mês passado, "Quanto sobrou no fim de <mês>"), com o detalhamento linha a linha (`lib/dashboard.linhasDoDetalhamento`; as atrasadas de meses anteriores aparecem destacadas) e o selo "Tudo pago", "R$ X a pagar" ou "Saldo real".
+    - Um toque no card abre a lista do que entrou no cálculo (`/dashboard/fim-do-mes/`), com "Pagar" em cada fatura. Abaixo, a faixa com o fim dos próximos 3 meses leva ao mês tocado.
+    - O Início não busca mais `/ocorrencias/`: o selo vem do resumo.
     - A rosca agrupa a partir da 6ª categoria em "Outros".
   - **Cores das categorias:** a paleta do design, pelo **nome da categoria raiz** (`lib/categorias.ts`). A cor salva na API é ignorada no app, e a subcategoria herda a cor da pai.
   - **Ícones das categorias:** por nome, como no design; senão, pelo SF Symbol do campo `icone`.
@@ -182,8 +208,8 @@ PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com
 - **Roadmap:**
   - PR A (feito): fundação.
   - PR B (feito): telas diárias, com gráficos em **SVG próprio** (sem Recharts).
-  - PR C: Análises, orçamentos, categorias e regras. Também entram:
-    - **"Pagar fatura" no cartão:** o usuário escolhe a conta de origem e o valor (padrão: a fatura em aberto). O app cria de uma vez a **saída na conta de origem** e a **entrada no cartão**, as duas com `ignorada=True` (transferência entre contas próprias). Assim os saldos se movem sem contar como despesa nem como receita.
+  - PR `feat/planejamento-mensal` (feito): saldo por âncora, agendadas, projeção do fim do mês e "Pagar fatura". O "Pagar fatura" fica em Minhas contas (cartão → Editar → "Pagar fatura") e no detalhamento do fim do mês. O usuário escolhe a origem, o valor (padrão: a próxima fatura) e a data (futura vira agendada).
+  - PR C: Análises, orçamentos, categorias e regras. Também entra:
     - **Cores das categorias:** usar a `cor` salva no backend quando existir, e a paleta do design (`lib/categorias.ts`) só como alternativa. Hoje vale a paleta do design para todas (decisão do PR B, provisória).
 - **Dev local:** `make front-dev` (Vite em :5173, com proxy de `/api`, `/admin` e `/static` para `localhost:8000`). `make up-api` sobe também o serviço `front` (imagem nginx de produção) em :8080.
 - **Deploy:**
