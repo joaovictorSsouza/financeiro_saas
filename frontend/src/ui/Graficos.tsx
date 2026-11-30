@@ -140,3 +140,69 @@ export function BarrasMensais({ meses }: { meses: readonly BarraMes[] }) {
     </div>
   );
 }
+
+export type PontoCategoria = {
+  chave: string;
+  rotulo: string;
+  valor: number;
+  /** Mês dentro do período escolhido: cor cheia (os outros ficam mais claros). */
+  noPeriodo: boolean;
+  descricao: string;
+};
+
+const ALTURA_EVOLUCAO = 120;
+
+/** Evolução mensal de uma categoria (12 barras na cor dela; SVG próprio, sem biblioteca). */
+export function BarrasCategoria({
+  pontos,
+  cor,
+  rotulo,
+}: {
+  pontos: readonly PontoCategoria[];
+  cor: string;
+  rotulo: string;
+}) {
+  const alturas = alturasDasBarras(
+    pontos.map((p) => Math.max(p.valor, 0)),
+    ALTURA_EVOLUCAO,
+  );
+  const largura = 100 / Math.max(pontos.length, 1);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <svg
+        role="img"
+        aria-label={`${rotulo}: ${pontos.map((p) => p.descricao).join(', ')}`}
+        viewBox={`0 0 100 ${String(ALTURA_EVOLUCAO)}`}
+        preserveAspectRatio="none"
+        className="h-[120px] w-full"
+      >
+        {pontos.map((p, i) => {
+          const altura = alturas[i] ?? 0;
+          return (
+            <rect
+              key={p.chave}
+              x={i * largura + largura * 0.18}
+              y={ALTURA_EVOLUCAO - altura}
+              width={largura * 0.64}
+              height={altura}
+              rx={1.2}
+              fill={cor}
+              fillOpacity={p.noPeriodo ? 1 : 0.35}
+            />
+          );
+        })}
+      </svg>
+      <div
+        aria-hidden
+        className="grid text-center text-[10px] text-secundario"
+        style={{ gridTemplateColumns: `repeat(${String(pontos.length)}, minmax(0, 1fr))` }}
+      >
+        {pontos.map((p) => (
+          <span key={p.chave} className={p.noPeriodo ? 'text-texto' : undefined}>
+            {p.rotulo}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}

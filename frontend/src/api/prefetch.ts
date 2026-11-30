@@ -16,7 +16,7 @@ function semPlaceholder<T extends { placeholderData?: unknown }>(
 }
 
 /**
- * Pré-carrega o que as abas mostram ao abrir (Início, Transações e Contas do mês), para a
+ * Pré-carrega o que as abas mostram ao abrir (Início, Transações, Contas do mês e Análises), para a
  * troca de aba já ter dados. Tudo em paralelo; o que ainda está fresco (staleTime) volta do
  * cache sem requisição. Na abertura do app, as requisições esperam a renovação do token
  * (uma só, compartilhada em `sessao.ts`) e saem juntas assim que ela volta. Erros ficam
@@ -27,6 +27,7 @@ export function prefetchAbas(cliente: QueryClient, mes: Mes): Promise<unknown> {
     cliente.query(semPlaceholder(consultas.resumo(mes))).catch(ignorar),
     cliente.query(semPlaceholder(consultas.evolucao(mes))).catch(ignorar),
     cliente.query(semPlaceholder(consultas.ocorrencias(mes))).catch(ignorar),
+    cliente.query(semPlaceholder(consultas.analises('mes', mes))).catch(ignorar),
     cliente.query(semPlaceholder(consultas.semCategoria(mes))).catch(ignorar),
     cliente.infiniteQuery(semPlaceholder(consultas.transacoes(filtrosPadrao(mes)))).catch(ignorar),
     cliente.query(consultas.contas()).catch(ignorar),

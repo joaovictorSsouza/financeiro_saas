@@ -1,4 +1,5 @@
 import type {
+  Analises,
   Categoria,
   OrcamentoDoMes,
   Regra,
@@ -205,6 +206,99 @@ export function orcamentoDoMes(
     percentual_com_previsto: 0,
     pode_estourar: false,
     faixa: 'normal',
+    ...parcial,
+  };
+}
+
+export function analises(parcial: Partial<Analises> = {}): Analises {
+  const meses = ['12', '01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11'];
+  const evolucao = (valores: number[]) =>
+    meses.map((m, i) => ({
+      mes: `${m === '12' ? '2025' : '2026'}-${m}-01`,
+      total_centavos: valores[i] ?? 0,
+    }));
+  return {
+    periodo: 'mes',
+    inicio: '2026-11-01',
+    fim: '2026-11-30',
+    anterior_inicio: '2026-10-01',
+    anterior_fim: '2026-10-31',
+    rotulos: { titulo: 'Novembro × outubro', atual: 'nov', anterior: 'out' },
+    resumo: {
+      texto: 'Você gastou R$ 535 a menos que em outubro, principalmente em Alimentação.',
+      destaque: 'R$ 535 a menos',
+      sentido: 'menos',
+    },
+    total_centavos: 430000,
+    anterior_centavos: 483500,
+    diferenca_centavos: -53500,
+    percentual: -11.1,
+    categorias: [
+      {
+        categoria: 'cat-mor',
+        nome: 'Moradia',
+        icone: '',
+        cor: '',
+        total_centavos: 210000,
+        anterior_centavos: 210000,
+        diferenca_centavos: 0,
+        percentual: 0,
+        evolucao: evolucao(Array<number>(12).fill(210000)),
+      },
+      {
+        categoria: 'cat-ali',
+        nome: 'Alimentação',
+        icone: '',
+        cor: '',
+        total_centavos: 148000,
+        anterior_centavos: 190000,
+        diferenca_centavos: -42000,
+        percentual: -22.1,
+        evolucao: evolucao([120000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 190000, 148000]),
+      },
+      {
+        categoria: 'cat-tra',
+        nome: 'Transporte',
+        icone: '',
+        cor: '',
+        total_centavos: 82000,
+        anterior_centavos: 75000,
+        diferenca_centavos: 7000,
+        percentual: 9.3,
+        evolucao: evolucao([]),
+      },
+    ],
+    onde_mais_gasto: [
+      {
+        chave: 'uber trip',
+        descricao: 'UBER *TRIP',
+        total_centavos: 42000,
+        vezes: 14,
+        categoria: 'cat-tra',
+      },
+    ],
+    maiores_gastos: [
+      {
+        transacao: 't-aluguel',
+        data: '2026-11-05',
+        descricao: 'Aluguel',
+        valor_centavos: 210000,
+        categoria: 'cat-mor',
+        conta: 'conta-cc',
+      },
+    ],
+    assinaturas: [
+      {
+        chave: 'netflix com',
+        nome: 'NETFLIX.COM',
+        valor_mensal_centavos: 5590,
+        meses: 4,
+        dia_do_mes: 12,
+        categoria: 'cat-mor',
+        conta: 'conta-cc',
+      },
+    ],
+    assinaturas_total_centavos: 5590,
     ...parcial,
   };
 }

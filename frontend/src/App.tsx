@@ -15,7 +15,7 @@ import { Ajustes } from '@/telas/ajustes/Ajustes';
 import { Categorias } from '@/telas/ajustes/Categorias';
 import { Orcamentos } from '@/telas/ajustes/Orcamentos';
 import { Regras } from '@/telas/ajustes/Regras';
-import { Analises } from '@/telas/Analises';
+import { Analises } from '@/telas/analises/Analises';
 import { Login } from '@/telas/auth/Login';
 import { Registro } from '@/telas/auth/Registro';
 import { PassoContas } from '@/telas/boas-vindas/PassoContas';

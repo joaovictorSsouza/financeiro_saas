@@ -91,6 +91,8 @@ export function invalidarAposTransacao(
     // futuro acumula os anteriores: vale para todos os meses.
     cliente.invalidateQueries({ queryKey: ['dashboard', 'resumo'] }),
     cliente.invalidateQueries({ queryKey: ['dashboard', 'fim-do-mes'] }),
+    // Cobrem vários meses (até 12 na evolução e o ano anterior): todas.
+    cliente.invalidateQueries({ queryKey: ['dashboard', 'analises'] }),
     cliente.invalidateQueries({
       queryKey: ['dashboard', 'evolucao'],
       predicate: (q) => evolucaoIncluiAlgum(q.queryKey[2] as Mes, meses),
@@ -116,6 +118,7 @@ export function invalidarAposOcorrencia(cliente: QueryClient, mes: Mes): Promise
     cliente.invalidateQueries({ queryKey: chaves.orcamentosDoMes(mes) }),
     cliente.invalidateQueries({ queryKey: ['dashboard', 'resumo'] }),
     cliente.invalidateQueries({ queryKey: ['dashboard', 'fim-do-mes'] }),
+    cliente.invalidateQueries({ queryKey: ['dashboard', 'analises'] }),
   ]);
 }
 
