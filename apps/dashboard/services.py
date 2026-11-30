@@ -6,12 +6,14 @@ Convenções:
 - Receita = entrada sem categoria ou com categoria de receita.
 - Estorno = entrada com categoria de gasto: abate o gasto da categoria e as despesas.
 - Despesas = saídas - estornos.
+- Gasto realizado x previsto: ver `MovimentoDoMes`.
 """
 
 import datetime
 from collections import defaultdict
+from dataclasses import dataclass, field
 
-from django.db.models import Q, Sum
+from django.db.models import F, Q, Sum
 from django.db.models.functions import Coalesce, TruncMonth
 from django.utils import timezone
 
@@ -21,6 +23,7 @@ from apps.financas.datas import primeiro_dia, somar_meses, ultimo_dia, ultimos_m
 from apps.financas.models import (
     Categoria,
     ContaFinanceira,
+    Ocorrencia,
     Orcamento,
     Recorrencia,
     Transacao,
@@ -64,29 +67,99 @@ def totais(queryset) -> dict:
     return {"receitas": t["receitas"], "despesas": t["saidas"] - t["estornos"]}
 
 
-def _totais_do_mes_e_anterior(usuario, mes: datetime.date) -> tuple[dict, dict, int]:
-    """Receitas e despesas do mês e do anterior e a fatura do cartão no mês, numa query."""
+@dataclass
+class MovimentoDoMes:
+    """O que o resumo precisa das transações do mês e do anterior.
+
+    Gasto realizado = saídas com data <= hoje - estornos, mais as contas fixas marcadas como
+    pagas sem transação vinculada ("só marcar"), pelo valor da ocorrência. Gasto previsto =
+    agendadas do mês (data > hoje) + contas fixas não pagas do mês (só no mês atual ou
+    futuro). Uma ocorrência quitada por uma transação conta só pela transação.
+    """
+
+    receitas: int = 0
+    receitas_anterior: int = 0
+    despesas_anterior: int = 0
+    fatura_cartao: int = 0
+    realizado: dict = field(default_factory=lambda: defaultdict(int))
+    previsto: dict = field(default_factory=lambda: defaultdict(int))
+
+    @property
+    def despesas(self) -> int:
+        return sum(self.realizado.values())
+
+    @property
+    def despesas_previstas(self) -> int:
+        return sum(self.previsto.values())
+
+
+def _sinal_de_gasto(tipo: str, tipo_categoria: str | None) -> int:
+    """+1 para saída, -1 para estorno (entrada com categoria de gasto), 0 para receita."""
+    if tipo == Transacao.Tipo.SAIDA:
+        return 1
+    return -1 if tipo_categoria == Categoria.Tipo.GASTO else 0
+
+
+def movimento_do_mes(
+    usuario, mes: datetime.date, hoje: datetime.date, planejamento=None
+) -> MovimentoDoMes:
+    """Duas queries: as transações do mês e do anterior agregadas por categoria e as contas
+    fixas pagas sem transação. As previstas vêm do `planejamento` (já carregado)."""
     anterior = somar_meses(mes, -1)
-    no_mes = Q(data__gte=mes, data__lte=ultimo_dia(mes))
-    no_anterior = Q(data__gte=anterior, data__lte=ultimo_dia(anterior))
-    t = (
+    fim = ultimo_dia(mes)
+    no_mes = Q(data__gte=mes, data__lte=fim)
+    no_anterior = Q(data__gte=anterior, data__lt=mes)
+    ate_hoje = Q(data__lte=hoje)
+    linhas = (
         transacoes_contabeis(usuario)
-        .filter(data__gte=anterior, data__lte=ultimo_dia(mes))
-        .aggregate(
-            receitas=_soma(filter=no_mes & Q_RECEITA),
-            saidas=_soma(filter=no_mes & Q_SAIDA),
-            estornos=_soma(filter=no_mes & Q_ESTORNO),
-            receitas_ant=_soma(filter=no_anterior & Q_RECEITA),
-            saidas_ant=_soma(filter=no_anterior & Q_SAIDA),
-            estornos_ant=_soma(filter=no_anterior & Q_ESTORNO),
+        .filter(data__gte=anterior, data__lte=fim)
+        .values("categoria", "tipo", "categoria__tipo")
+        .annotate(
+            mes_total=_soma(filter=no_mes),
+            mes_realizado=_soma(filter=no_mes & ate_hoje),
+            anterior_total=_soma(filter=no_anterior),
+            anterior_realizado=_soma(filter=no_anterior & ate_hoje),
             fatura=_soma(
                 filter=no_mes & Q_SAIDA & Q(conta__tipo=ContaFinanceira.Tipo.CARTAO_CREDITO)
             ),
         )
     )
-    atual = {"receitas": t["receitas"], "despesas": t["saidas"] - t["estornos"]}
-    ant = {"receitas": t["receitas_ant"], "despesas": t["saidas_ant"] - t["estornos_ant"]}
-    return atual, ant, t["fatura"]
+    m = MovimentoDoMes()
+    for linha in linhas:
+        m.fatura_cartao += linha["fatura"]
+        sinal = _sinal_de_gasto(linha["tipo"], linha["categoria__tipo"])
+        if sinal == 0:
+            m.receitas += linha["mes_total"]
+            m.receitas_anterior += linha["anterior_total"]
+            continue
+        categoria = linha["categoria"]
+        m.realizado[categoria] += sinal * linha["mes_realizado"]
+        m.previsto[categoria] += sinal * (linha["mes_total"] - linha["mes_realizado"])
+        m.despesas_anterior += sinal * linha["anterior_realizado"]
+
+    pagas_sem_transacao = (
+        Ocorrencia.objects.filter(
+            usuario=usuario,
+            status=Ocorrencia.Status.PAGA,
+            transacao__isnull=True,
+            recorrencia__tipo=Recorrencia.Tipo.CONTA,
+            mes_referencia__in=(anterior, mes),
+        )
+        .values("mes_referencia", categoria_id=F("recorrencia__categoria"))
+        .annotate(total=Sum("valor_centavos"))
+    )
+    for linha in pagas_sem_transacao:
+        if linha["mes_referencia"] == mes:
+            m.realizado[linha["categoria_id"]] += linha["total"]
+        else:
+            m.despesas_anterior += linha["total"]
+
+    # Mês passado: só o realizado (o que não foi pago não vai mais sair naquele mês).
+    if planejamento is not None and mes >= primeiro_dia(hoje):
+        for o in planejamento.ocorrencias:
+            if o["mes_referencia"] == mes and o["tipo"] == Recorrencia.Tipo.CONTA:
+                m.previsto[o["categoria"]] += o["valor_centavos"]
+    return m
 
 
 def percentual(parte: int, total: int) -> float | None:
@@ -102,20 +175,6 @@ def _comparacao(atual: int, anterior: int) -> dict:
     }
 
 
-def _gasto_liquido_por_categoria(queryset) -> dict:
-    """{categoria_id ou None: saídas - estornos}, por categoria exata."""
-    linhas = (
-        queryset.filter(Q_SAIDA | Q_ESTORNO)
-        .values("categoria", "tipo")
-        .annotate(total=Sum("valor_centavos"))
-    )
-    gastos = defaultdict(int)
-    for linha in linhas:
-        sinal = 1 if linha["tipo"] == Transacao.Tipo.SAIDA else -1
-        gastos[linha["categoria"]] += sinal * linha["total"]
-    return gastos
-
-
 def _categorias(usuario) -> dict:
     """{pk: {"pai": pk|None, "nome", "icone", "cor"}} de todas as categorias, numa query."""
     return {
@@ -126,17 +185,25 @@ def _categorias(usuario) -> dict:
     }
 
 
-def gastos_por_categoria(gastos: dict, categorias: dict, despesas: int) -> list[dict]:
-    """Agrupado pela categoria pai (subcategorias somam na pai)."""
+def _por_raiz(gastos: dict, categorias: dict) -> dict:
+    """Soma as subcategorias na categoria pai."""
     por_raiz = defaultdict(int)
     for categoria_id, total in gastos.items():
         categoria = categorias.get(categoria_id)
         raiz = (categoria["categoria_pai"] or categoria_id) if categoria else None
         por_raiz[raiz] += total
+    return por_raiz
 
+
+def gastos_por_categoria(realizado: dict, previsto: dict, categorias: dict) -> list[dict]:
+    """Agrupado pela categoria pai (subcategorias somam na pai). `total` = realizado +
+    previsto, e o percentual é sobre a soma dos totais."""
+    realizado_raiz = _por_raiz(realizado, categorias)
+    previsto_raiz = _por_raiz(previsto, categorias)
     itens = []
-    for raiz_id, total in por_raiz.items():
-        if total == 0:
+    for raiz_id in realizado_raiz.keys() | previsto_raiz.keys():
+        feito, falta = realizado_raiz.get(raiz_id, 0), previsto_raiz.get(raiz_id, 0)
+        if feito == 0 and falta == 0:
             continue
         raiz = categorias.get(raiz_id)
         itens.append(
@@ -145,15 +212,20 @@ def gastos_por_categoria(gastos: dict, categorias: dict, despesas: int) -> list[
                 "nome": raiz["nome"] if raiz else "Sem categoria",
                 "icone": raiz["icone"] if raiz else "",
                 "cor": raiz["cor"] if raiz else "#9E9E9E",
-                "total_centavos": total,
-                "percentual": percentual(total, despesas),
+                "realizado_centavos": feito,
+                "previsto_centavos": falta,
+                "total_centavos": feito + falta,
             }
         )
-    return sorted(itens, key=lambda i: i["total_centavos"], reverse=True)
+    soma = sum(i["total_centavos"] for i in itens)
+    for item in itens:
+        item["percentual"] = percentual(item["total_centavos"], soma)
+    return sorted(itens, key=lambda i: (-i["total_centavos"], i["nome"]))
 
 
-def orcamentos(usuario, gastos: dict, categorias: dict, mes) -> list[dict]:
-    """Gasto x limite. Orçamento de categoria pai inclui as subcategorias."""
+def orcamentos(usuario, realizado: dict, previsto: dict, categorias: dict, mes) -> list[dict]:
+    """Gasto x limite. Orçamento de categoria pai inclui as subcategorias. As faixas usam o
+    realizado; `pode_estourar` diz se realizado + previsto passa do limite."""
     filhas = defaultdict(list)
     for pk, categoria in categorias.items():
         if categoria["categoria_pai"]:
@@ -164,19 +236,25 @@ def orcamentos(usuario, gastos: dict, categorias: dict, mes) -> list[dict]:
         "categoria"
     ):
         ids = [orc.categoria_id, *filhas.get(orc.categoria_id, [])]
-        gasto = sum(gastos.get(i, 0) for i in ids)
+        gasto = sum(realizado.get(i, 0) for i in ids)
+        falta = sum(previsto.get(i, 0) for i in ids)
         itens.append(
             {
                 "orcamento": orc.pk,
                 "categoria": orc.categoria_id,
                 "nome": orc.categoria.nome,
                 "gasto_centavos": gasto,
+                "previsto_centavos": falta,
                 "limite_centavos": orc.limite_centavos,
                 "restante_centavos": orc.limite_centavos - gasto,
                 "percentual": percentual(gasto, orc.limite_centavos),
+                "percentual_com_previsto": percentual(gasto + falta, orc.limite_centavos),
+                "pode_estourar": gasto + falta > orc.limite_centavos,
             }
         )
-    return sorted(itens, key=lambda i: i["percentual"], reverse=True)
+    return sorted(
+        itens, key=lambda i: (i["percentual"], i["percentual_com_previsto"]), reverse=True
+    )
 
 
 def _limite_proximas_contas(hoje: datetime.date) -> datetime.date:
@@ -384,8 +462,8 @@ def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> di
 
     do_mes = transacoes_do_mes(usuario, mes)
     conexoes = conexoes_bancarias(usuario)
-    atual, anterior, fatura_cartao = _totais_do_mes_e_anterior(usuario, mes)
     planejamento = Planejamento(usuario, hoje, de, ate)
+    movimento = movimento_do_mes(usuario, mes, hoje, planejamento)
     detalhe = planejamento.detalhamento(mes)
     do_mes_pendentes = [o for o in planejamento.ocorrencias if o["mes_referencia"] == mes]
     contas_a_pagar = sum(
@@ -394,27 +472,29 @@ def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> di
     receitas_a_receber = sum(
         o["valor_centavos"] for o in do_mes_pendentes if o["tipo"] == Recorrencia.Tipo.RECEITA
     )
-    gastos = _gasto_liquido_por_categoria(do_mes)
     categorias = _categorias(usuario)
 
     return {
         "mes": mes,
         "saldo_atual": planejamento.saldo_hoje,
-        "receitas_mes": atual["receitas"],
-        "despesas_mes": atual["despesas"],
+        "receitas_mes": movimento.receitas,
+        "despesas_mes": movimento.despesas,
+        "despesas_previstas": movimento.despesas_previstas,
         "comparacao_mes_anterior": {
-            "receitas": _comparacao(atual["receitas"], anterior["receitas"]),
-            "despesas": _comparacao(atual["despesas"], anterior["despesas"]),
+            "receitas": _comparacao(movimento.receitas, movimento.receitas_anterior),
+            "despesas": _comparacao(movimento.despesas, movimento.despesas_anterior),
         },
         "contas_a_pagar": contas_a_pagar,
         "receitas_a_receber": receitas_a_receber,
-        "fatura_cartao": fatura_cartao,
+        "fatura_cartao": movimento.fatura_cartao,
         "saldo_previsto_fim_mes": detalhe["saldo_fim"],
         "fim_do_mes": detalhe,
         "proximos_meses": planejamento.proximos_meses(mes),
-        "gastos_por_categoria": gastos_por_categoria(gastos, categorias, atual["despesas"]),
+        "gastos_por_categoria": gastos_por_categoria(
+            movimento.realizado, movimento.previsto, categorias
+        ),
         "proximas_contas": proximas_contas(usuario, hoje, planejamento),
-        "orcamentos": orcamentos(usuario, gastos, categorias, mes),
+        "orcamentos": orcamentos(usuario, movimento.realizado, movimento.previsto, categorias, mes),
         "maiores_gastos": maiores_gastos(do_mes),
         "alertas": alertas(usuario, mes, hoje, conexoes),
         "ultima_sincronizacao": ultima_sincronizacao(conexoes),

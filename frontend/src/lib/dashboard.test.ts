@@ -1,6 +1,7 @@
 import {
   alertasVisiveis,
   corDoOrcamento,
+  faixaDoOrcamento,
   linhasDoDetalhamento,
   seloDoFimDoMes,
   textoComparacao,
@@ -30,6 +31,8 @@ it('esconde os alertas da Pluggy', () => {
 it('cor do orçamento', () => {
   expect(corDoOrcamento(101, '#6BC4F3')).toBe('#FF8A6B');
   expect(corDoOrcamento(92, '#6BC4F3')).toBe('#F3C96B');
+  expect(corDoOrcamento(80, '#6BC4F3')).toBe('#F3C96B');
+  expect(corDoOrcamento(79.9, '#6BC4F3')).toBe('#6BC4F3');
   expect(corDoOrcamento(50, '#6BC4F3')).toBe('#6BC4F3');
 });
 
@@ -83,4 +86,13 @@ describe('seloDoFimDoMes', () => {
     expect(seloDoFimDoMes(d({ a_pagar: 1 }))).toBe('a pagar');
     expect(seloDoFimDoMes(d({ tipo: 'real' }))).toBe('Saldo real');
   });
+});
+
+test('faixaDoOrcamento usa o realizado: 80% alerta, 100% estourado', () => {
+  expect(faixaDoOrcamento(0)).toBe('normal');
+  expect(faixaDoOrcamento(79.9)).toBe('normal');
+  expect(faixaDoOrcamento(80)).toBe('alerta');
+  expect(faixaDoOrcamento(99.9)).toBe('alerta');
+  expect(faixaDoOrcamento(100)).toBe('estourado');
+  expect(faixaDoOrcamento(250)).toBe('estourado');
 });

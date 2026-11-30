@@ -152,6 +152,7 @@ export function resumo(parcial: Partial<Resumo> = {}): Resumo {
     saldo_atual: 482035,
     receitas_mes: 850000,
     despesas_mes: 621500,
+    despesas_previstas: 0,
     comparacao_mes_anterior: {
       receitas: { anterior: 850000, diferenca: 0, percentual: 0 },
       despesas: { anterior: 675000, diferenca: -53500, percentual: -7.9 },

@@ -81,6 +81,13 @@ App de finanças pessoais em **monorepo**: a API (Django) fica na raiz e o front
 - **Dashboard:**
   - As somas usam transações não ignoradas e não divididas.
   - `saldo_atual` é o saldo de hoje das contas ativas que não são cartão.
+  - **Gasto realizado × previsto (PR `fix/gastos-previstos`, `MovimentoDoMes` em `dashboard/services.py`):**
+    - Realizado: saídas do mês com `data <= hoje` − estornos, mais as contas fixas marcadas como pagas **sem** transação ("só marcar"), pelo valor da ocorrência.
+    - Previsto: agendadas do mês (`data > hoje`) + ocorrências de conta não pagas do mês, pela categoria da recorrência. **Mês passado não tem previsto.** Ocorrência quitada por transação conta só pela transação (nada conta duas vezes).
+    - `despesas_mes` é o realizado e `despesas_previstas` o previsto (a comparação com o mês anterior usa o realizado). `gastos_por_categoria` traz `realizado_centavos`, `previsto_centavos` e `total_centavos`; o percentual é sobre a soma dos totais.
+    - Orçamentos: `gasto_centavos`/`percentual` são o realizado e definem a faixa (normal, **alerta a partir de 80%**, estourado a partir de 100%); `previsto_centavos`, `percentual_com_previsto` e `pode_estourar` (realizado + previsto > limite).
+    - Uma query agrupada por categoria (mês e anterior) + uma das ocorrências pagas sem transação; as previstas vêm do `Planejamento`. O resumo continua em 11 queries.
+    - No app: o previsto aparece na mesma cor, mais clara (`opacity` 0,4), na rosca e na barra do orçamento; o card de despesas mostra "gasto + R$ Y previsto" e o orçamento, "pode estourar". As **Análises** usam só o realizado.
   - `fatura_cartao` continua sendo a soma das saídas dos cartões no mês (o card de receitas e despesas). A fatura que sai da conta está em `fim_do_mes.faturas`.
   - **Planejamento** (`apps/dashboard/projecao.py`, classe `Planejamento`):
     - Carrega tudo em 3 queries: contas, a linha do tempo das transações agregada por dia e as ocorrências previstas. O resto é Python. O resumo fica em ≤ 11 queries mesmo com a projeção (há teste).

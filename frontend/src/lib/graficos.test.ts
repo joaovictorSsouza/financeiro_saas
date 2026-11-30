@@ -1,4 +1,11 @@
-import { agruparMenores, alturasDasBarras, fatiasDaRosca, percentualInteiro } from './graficos';
+import {
+  agruparMenores,
+  alturasDasBarras,
+  fatiasDaRosca,
+  partesDaBarra,
+  partesDaFatia,
+  percentualInteiro,
+} from './graficos';
 
 describe('fatiasDaRosca', () => {
   it('divide a circunferência proporcionalmente', () => {
@@ -69,4 +76,27 @@ it('percentual inteiro', () => {
 it('alturas das barras', () => {
   expect(alturasDasBarras([100, 50, 0, 1], 100)).toEqual([100, 50, 0, 4]);
   expect(alturasDasBarras([0, 0], 100)).toEqual([0, 0]);
+});
+
+describe('partesDaFatia', () => {
+  it('divide a fatia entre realizado e previsto', () => {
+    expect(partesDaFatia(40, 1000, 250)).toEqual({ cheio: 30, claro: 10 });
+    expect(partesDaFatia(40, 1000, 0)).toEqual({ cheio: 40, claro: 0 });
+    expect(partesDaFatia(40, 1000, 1000)).toEqual({ cheio: 0, claro: 40 });
+  });
+
+  it('limita o previsto ao total (estorno agendado ou realizado negativo)', () => {
+    expect(partesDaFatia(40, 1000, -100)).toEqual({ cheio: 40, claro: 0 });
+    expect(partesDaFatia(40, 1000, 1500)).toEqual({ cheio: 0, claro: 40 });
+    expect(partesDaFatia(40, 0, 10)).toEqual({ cheio: 0, claro: 0 });
+  });
+});
+
+describe('partesDaBarra', () => {
+  it('previsto depois do realizado, sem passar de 100', () => {
+    expect(partesDaBarra(70, 40)).toEqual({ cheio: 70, claro: 30 });
+    expect(partesDaBarra(20, 30)).toEqual({ cheio: 20, claro: 30 });
+    expect(partesDaBarra(120, 10)).toEqual({ cheio: 100, claro: 0 });
+    expect(partesDaBarra(-5)).toEqual({ cheio: 0, claro: 0 });
+  });
 });

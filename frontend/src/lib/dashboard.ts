@@ -29,10 +29,20 @@ export function textoComparacao(
   return `${arredondado}% ${comparacao.diferenca < 0 ? 'menos' : 'mais'} que ${mes}`;
 }
 
-/** Cor da barra de orçamento: estourado (despesa), quase lá (alerta) ou a cor da categoria. */
+export type FaixaOrcamento = 'normal' | 'alerta' | 'estourado';
+
+/** Faixa do orçamento pelo gasto realizado: a partir de 80% alerta, de 100% estourado. */
+export function faixaDoOrcamento(percentual: number): FaixaOrcamento {
+  if (percentual >= 100) return 'estourado';
+  if (percentual >= 80) return 'alerta';
+  return 'normal';
+}
+
+/** Cor da barra de orçamento: estourado (despesa), alerta ou a cor da categoria. */
 export function corDoOrcamento(percentual: number, corCategoria: string): string {
-  if (percentual >= 100) return '#FF8A6B';
-  if (percentual >= 85) return '#F3C96B';
+  const faixa = faixaDoOrcamento(percentual);
+  if (faixa === 'estourado') return '#FF8A6B';
+  if (faixa === 'alerta') return '#F3C96B';
   return corCategoria;
 }
 

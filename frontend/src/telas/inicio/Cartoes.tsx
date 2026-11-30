@@ -4,9 +4,14 @@ import { Link } from 'react-router';
 import type { Esquemas } from '@/api/cliente';
 import type { EvolucaoMes, Resumo } from '@/api/consultas';
 import { COR_SEM_CATEGORIA, type MapaCategorias } from '@/lib/categorias';
-import { alertasVisiveis, corDoOrcamento, textoComparacao } from '@/lib/dashboard';
+import {
+  alertasVisiveis,
+  corDoOrcamento,
+  faixaDoOrcamento,
+  textoComparacao,
+} from '@/lib/dashboard';
 import { diaMes, diasEntre, hojeISO, lerData, prazoVencimento } from '@/lib/datas';
-import { formatarCentavos } from '@/lib/dinheiro';
+import { formatarCentavos, somarCentavos } from '@/lib/dinheiro';
 import { agruparMenores, percentualInteiro } from '@/lib/graficos';
 import { mesDaData, nomeDoMes, partesDoMes, rotuloMesCurto, somarMeses, type Mes } from '@/lib/mes';
 import { BarraProgresso } from '@/ui/BarraProgresso';
@@ -63,6 +68,11 @@ export function CartoesReceitasDespesas({ resumo, mes }: { resumo: Resumo; mes: 
         <span className="truncate num text-[22px] font-semibold text-despesa">
           {brlCompacto(resumo.despesas_mes)}
         </span>
+        {resumo.despesas_previstas > 0 && (
+          <span className="-mt-1 truncate text-[11px] text-secundario">
+            gasto + <span className="num">{brlCompacto(resumo.despesas_previstas)}</span> previsto
+          </span>
+        )}
         <span className="text-[11px] text-secundario">
           {textoComparacao(resumo.comparacao_mes_anterior.despesas, anterior)}
         </span>
@@ -78,7 +88,11 @@ function linkCategoria(g: GastoCategoria): string {
   return g.categoria ? `/transacoes?categoria=${g.categoria}` : '/transacoes?sem_categoria=1';
 }
 
-/** "Para onde foi o dinheiro": rosca + legenda. Tocar numa categoria abre as transações dela. */
+/**
+ * "Para onde foi o dinheiro": rosca + legenda. O realizado fica na cor cheia e o previsto
+ * (agendadas e contas fixas ainda não pagas) na mesma cor, mais clara. Tocar numa categoria
+ * abre as transações dela.
+ */
 export function CartaoGastosPorCategoria({
   resumo,
   mapa,
@@ -86,23 +100,31 @@ export function CartaoGastosPorCategoria({
   resumo: Resumo;
   mapa: MapaCategorias;
 }) {
-  const despesas = resumo.despesas_mes;
-  const grupos = agruparMenores<GastoCategoria>(resumo.gastos_por_categoria, 6, (total) => ({
-    categoria: null,
-    nome: 'Outros',
-    icone: '',
-    cor: COR_SEM_CATEGORIA,
-    total_centavos: total,
-    percentual: null,
-    agrupado: true,
-  }));
+  const grupos = agruparMenores<GastoCategoria>(
+    resumo.gastos_por_categoria,
+    6,
+    (total, juntados) => ({
+      categoria: null,
+      nome: 'Outros',
+      icone: '',
+      cor: COR_SEM_CATEGORIA,
+      realizado_centavos: somarCentavos(juntados.map((g) => g.realizado_centavos)),
+      previsto_centavos: somarCentavos(juntados.map((g) => g.previsto_centavos)),
+      total_centavos: total,
+      percentual: null,
+      agrupado: true,
+    }),
+  );
+  const total = somarCentavos(grupos.map((g) => g.total_centavos));
+  const previsto = somarCentavos(grupos.map((g) => g.previsto_centavos));
   const cor = (g: GastoCategoria) =>
     g.agrupado || !g.categoria ? COR_SEM_CATEGORIA : mapa.cor(g.categoria);
   const fatias: FatiaRosca[] = grupos.map((g, i) => ({
-    chave: g.categoria ?? `sem-${i}`,
+    chave: g.categoria ?? `sem-${String(i)}`,
     valor: g.total_centavos,
+    previsto: g.previsto_centavos,
     cor: cor(g),
-    rotulo: `${g.nome} ${percentualInteiro(g.total_centavos, despesas)}%`,
+    rotulo: `${g.nome} ${String(percentualInteiro(g.total_centavos, total))}%`,
   }));
 
   return (
@@ -114,27 +136,40 @@ export function CartaoGastosPorCategoria({
           <Rosca
             fatias={fatias}
             rotulo="Gastos por categoria"
-            centro={brlCompacto(despesas)}
-            legendaCentro="gasto"
+            centro={brlCompacto(total)}
+            legendaCentro={previsto > 0 ? 'gasto + previsto' : 'gasto'}
           />
           <ul className="flex min-w-0 flex-1 flex-col text-xs">
-            {grupos.map((g, i) => (
-              <li key={g.categoria ?? `sem-${i}`}>
-                <Link
-                  to={linkCategoria(g)}
-                  className="flex min-h-8 items-center gap-2"
-                  aria-label={`${g.nome}: ${brl(g.total_centavos)}, ${percentualInteiro(g.total_centavos, despesas)}%. Ver transações`}
-                >
-                  <span
-                    aria-hidden
-                    className="size-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: cor(g) }}
-                  />
-                  <span className="flex-1 truncate">{g.nome}</span>
-                  <span className="num">{percentualInteiro(g.total_centavos, despesas)}%</span>
-                </Link>
-              </li>
-            ))}
+            {grupos.map((g, i) => {
+              const pct = percentualInteiro(g.total_centavos, total);
+              const temPrevisto = g.previsto_centavos > 0;
+              return (
+                <li key={g.categoria ?? `sem-${String(i)}`}>
+                  <Link
+                    to={linkCategoria(g)}
+                    className="flex min-h-8 items-center gap-2 py-0.5"
+                    aria-label={`${g.nome}: ${brl(g.total_centavos)}, ${String(pct)}%${temPrevisto ? `, ${brl(g.previsto_centavos)} previsto` : ''}. Ver transações`}
+                  >
+                    <span
+                      aria-hidden
+                      className="size-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: cor(g) }}
+                    />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex items-baseline gap-2">
+                        <span className="min-w-0 flex-1 truncate">{g.nome}</span>
+                        <span className="shrink-0 num">{brlCompacto(g.total_centavos)}</span>
+                      </span>
+                      {temPrevisto && (
+                        <span className="truncate text-[11px] text-secundario">
+                          <span className="num">{brlCompacto(g.previsto_centavos)}</span> previsto
+                        </span>
+                      )}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -215,8 +250,10 @@ export function CartaoOrcamentos({
     <Cartao titulo="Orçamentos">
       {orcamentos.map((o) => {
         const percentual = o.percentual;
+        const faixa = faixaDoOrcamento(percentual);
         const cor = corDoOrcamento(percentual, mapa.cor(o.categoria));
-        const estourado = percentual >= 85;
+        const destacado = faixa !== 'normal';
+        const podeEstourar = o.pode_estourar && faixa !== 'estourado';
         return (
           <Link
             key={o.orcamento}
@@ -224,15 +261,28 @@ export function CartaoOrcamentos({
             className="flex flex-col gap-1.5"
           >
             <span className="flex justify-between gap-2 text-[13px]">
-              <span className="truncate">{o.nome}</span>
-              <span className="shrink-0 num" style={estourado ? { color: cor } : undefined}>
-                <span className={estourado ? undefined : 'text-secundario'}>
+              <span className="min-w-0 truncate">{o.nome}</span>
+              <span className="shrink-0 num" style={destacado ? { color: cor } : undefined}>
+                <span className={destacado ? undefined : 'text-secundario'}>
                   {brlCompacto(o.gasto_centavos)} de{' '}
                   {formatarCentavos(o.limite_centavos, { compacto: true, semMoeda: true })}
                 </span>
               </span>
             </span>
-            <BarraProgresso percentual={percentual} cor={cor} rotulo={`Orçamento de ${o.nome}`} />
+            <BarraProgresso
+              percentual={percentual}
+              previsto={o.percentual_com_previsto - percentual}
+              cor={cor}
+              rotulo={`Orçamento de ${o.nome}`}
+            />
+            {o.previsto_centavos > 0 && (
+              <span className="flex justify-between gap-2 text-[11px] text-secundario">
+                <span className="min-w-0 truncate">
+                  + <span className="num">{brlCompacto(o.previsto_centavos)}</span> previsto
+                </span>
+                {podeEstourar && <span className="shrink-0 text-alerta">pode estourar</span>}
+              </span>
+            )}
           </Link>
         );
       })}
