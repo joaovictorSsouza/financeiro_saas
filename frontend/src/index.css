@@ -1,0 +1,100 @@
+@import 'tailwindcss';
+
+/* Fontes self-hosted (funcionam offline). Só os subsets latinos entram no precache. */
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/space-grotesk/wght.css';
+
+/*
+ * Tokens do design "grafite e verde-limão" (docs/design/telas/).
+ * Use as classes geradas: bg-fundo, bg-cartao, border-divisoria, text-texto, text-secundario,
+ * text-destaque, text-despesa, text-alerta, font-num etc.
+ */
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-fundo: #0e1113;
+  --color-sobreposicao: #050607;
+  --color-cartao: #171b1f;
+  --color-elevado: #20252a;
+  --color-ativo: #2a3036;
+  --color-divisoria: #242a30;
+  --color-borda-forte: #3a424a;
+  --color-mudo: #5b6570;
+  --color-texto: #f2f4f3;
+  --color-texto-suave: #c9d0d6;
+  --color-secundario: #9aa3ab;
+  --color-destaque: #c6f36b;
+  --color-destaque-claro: #e0ffa3;
+  --color-despesa: #ff8a6b;
+  --color-alerta: #f3c96b;
+
+  /* Cores das categorias (rosca do dashboard). */
+  --color-cat-lima: #c6f36b;
+  --color-cat-amarelo: #f3c96b;
+  --color-cat-azul: #6bc4f3;
+  --color-cat-roxo: #b79bff;
+  --color-cat-coral: #ff8a6b;
+  --color-cat-cinza: #5b6570;
+
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-num: 'Space Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --radius-campo: 14px;
+  --radius-item: 18px;
+  --radius-cartao: 20px;
+  --radius-destaque: 24px;
+  --radius-sheet: 28px;
+
+  --spacing-toque: 44px;
+}
+
+@layer base {
+  html {
+    background: var(--color-fundo);
+    color: var(--color-texto);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    color-scheme: dark;
+  }
+
+  body {
+    min-height: 100dvh;
+    overscroll-behavior-y: none;
+  }
+
+  /* Inputs com 16 px ou mais: o Safari do iPhone não dá zoom ao focar. */
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-destaque);
+    outline-offset: 2px;
+  }
+
+  button {
+    cursor: pointer;
+  }
+}
+
+@utility num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe areas do iPhone (notch e barra de gestos). */
+@utility pt-safe {
+  padding-top: max(env(safe-area-inset-top), 16px);
+}
+@utility pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 12px);
+}
+@utility px-safe {
+  padding-left: max(env(safe-area-inset-left), 16px);
+  padding-right: max(env(safe-area-inset-right), 16px);
+}

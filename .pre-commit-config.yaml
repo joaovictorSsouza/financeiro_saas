@@ -1,3 +1,6 @@
+# Arquivos gerados (pnpm gen:api): ficam exatamente como o gerador escreveu, senão o CI acusa
+# diferença no job api-schema.
+exclude: ^frontend/src/api/schema\.(yaml|d\.ts)$
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -5,6 +8,8 @@ repos:
       - id: trailing-whitespace
       - id: end-of-file-fixer
       - id: check-yaml
+        # O lockfile do pnpm tem vários documentos YAML; quem o valida é o próprio pnpm.
+        exclude: ^frontend/pnpm-lock\.yaml$
       - id: check-toml
       - id: check-added-large-files
       - id: detect-private-key
