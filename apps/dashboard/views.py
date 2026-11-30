@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.financas.datas import parse_mes
+from apps.financas.services.orcamentos import progresso_do_mes
 
 from . import serializers, services
 
@@ -73,3 +74,17 @@ class FimDoMesView(APIView):
     def get(self, request):
         dados = services.fim_do_mes(request.user, _mes(request))
         return Response(serializers.FimDoMesSerializer(dados).data)
+
+
+class OrcamentosView(APIView):
+    """Orçamentos do mês com o gasto realizado e o previsto (a tela de orçamentos), do mais
+    perto do limite. A faixa usa o realizado."""
+
+    @extend_schema(
+        parameters=[OpenApiParameter("mes", str, description="AAAA-MM (padrão: mês atual)")],
+        responses=serializers.OrcamentoResumoSerializer(many=True),
+        tags=["dashboard"],
+    )
+    def get(self, request):
+        dados = progresso_do_mes(request.user, _mes(request), timezone.localdate())
+        return Response(serializers.OrcamentoResumoSerializer(dados, many=True).data)

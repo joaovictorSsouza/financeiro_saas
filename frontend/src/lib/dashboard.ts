@@ -99,3 +99,15 @@ export function seloDoFimDoMes(d: Esquemas['DetalhamentoFimDoMes']): string {
   if (d.tipo === 'real') return 'Saldo real';
   return d.a_pagar === 0 ? 'Tudo pago' : 'a pagar';
 }
+
+/** A linha discreta do aviso de sucesso do lançamento quando a categoria passou de 80% ou de
+ * 100% do orçamento do mês. */
+export function detalheDoAlertaDeOrcamento(
+  alerta: Esquemas['AlertaOrcamento'] | null | undefined,
+): { texto: string; tom: 'alerta' | 'despesa' } | undefined {
+  if (!alerta || alerta.faixa === 'normal') return undefined;
+  const pct = Math.round(alerta.percentual);
+  return alerta.faixa === 'estourado'
+    ? { texto: `${alerta.nome} passou do orçamento do mês (${String(pct)}%).`, tom: 'despesa' }
+    : { texto: `${alerta.nome} chegou a ${String(pct)}% do orçamento do mês.`, tom: 'alerta' };
+}

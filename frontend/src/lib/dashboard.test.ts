@@ -1,6 +1,7 @@
 import {
   alertasVisiveis,
   corDoOrcamento,
+  detalheDoAlertaDeOrcamento,
   faixaDoOrcamento,
   linhasDoDetalhamento,
   seloDoFimDoMes,
@@ -95,4 +96,17 @@ test('faixaDoOrcamento usa o realizado: 80% alerta, 100% estourado', () => {
   expect(faixaDoOrcamento(99.9)).toBe('alerta');
   expect(faixaDoOrcamento(100)).toBe('estourado');
   expect(faixaDoOrcamento(250)).toBe('estourado');
+});
+
+test('detalhe do alerta de orçamento no aviso do lançamento', () => {
+  const base = { categoria: 'c', nome: 'Alimentação' };
+  expect(detalheDoAlertaDeOrcamento(null)).toBeUndefined();
+  expect(detalheDoAlertaDeOrcamento({ ...base, percentual: 84.6, faixa: 'alerta' })).toEqual({
+    texto: 'Alimentação chegou a 85% do orçamento do mês.',
+    tom: 'alerta',
+  });
+  expect(detalheDoAlertaDeOrcamento({ ...base, percentual: 105, faixa: 'estourado' })).toEqual({
+    texto: 'Alimentação passou do orçamento do mês (105%).',
+    tom: 'despesa',
+  });
 });

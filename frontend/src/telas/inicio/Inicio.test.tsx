@@ -248,6 +248,7 @@ describe('Dashboard', () => {
       percentual: 70,
       percentual_com_previsto: 110,
       pode_estourar: true,
+      faixa: 'normal' as const,
     };
     abrir(
       resumo({
@@ -263,6 +264,7 @@ describe('Dashboard', () => {
             restante_centavos: -20000,
             percentual: 120,
             percentual_com_previsto: 130,
+            faixa: 'estourado',
           },
         ],
       }),
@@ -324,6 +326,7 @@ describe('Dashboard', () => {
             percentual: 92.5,
             percentual_com_previsto: 92.5,
             pode_estourar: false,
+            faixa: 'alerta',
           },
         ],
         maiores_gastos: [

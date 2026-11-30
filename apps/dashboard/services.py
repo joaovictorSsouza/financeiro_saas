@@ -24,11 +24,12 @@ from apps.financas.models import (
     Categoria,
     ContaFinanceira,
     Ocorrencia,
-    Orcamento,
     Recorrencia,
     Transacao,
 )
 from apps.financas.services.casamento import preparar_meses
+from apps.financas.services.orcamentos import progresso as progresso_dos_orcamentos
+from apps.financas.services.orcamentos import sinal_de_gasto
 from apps.financas.services.texto import normalizar
 
 from .projecao import Planejamento, janela_para
@@ -93,13 +94,6 @@ class MovimentoDoMes:
         return sum(self.previsto.values())
 
 
-def _sinal_de_gasto(tipo: str, tipo_categoria: str | None) -> int:
-    """+1 para saída, -1 para estorno (entrada com categoria de gasto), 0 para receita."""
-    if tipo == Transacao.Tipo.SAIDA:
-        return 1
-    return -1 if tipo_categoria == Categoria.Tipo.GASTO else 0
-
-
 def movimento_do_mes(
     usuario, mes: datetime.date, hoje: datetime.date, planejamento=None
 ) -> MovimentoDoMes:
@@ -127,7 +121,7 @@ def movimento_do_mes(
     m = MovimentoDoMes()
     for linha in linhas:
         m.fatura_cartao += linha["fatura"]
-        sinal = _sinal_de_gasto(linha["tipo"], linha["categoria__tipo"])
+        sinal = sinal_de_gasto(linha["tipo"], linha["categoria__tipo"])
         if sinal == 0:
             m.receitas += linha["mes_total"]
             m.receitas_anterior += linha["anterior_total"]
@@ -221,40 +215,6 @@ def gastos_por_categoria(realizado: dict, previsto: dict, categorias: dict) -> l
     for item in itens:
         item["percentual"] = percentual(item["total_centavos"], soma)
     return sorted(itens, key=lambda i: (-i["total_centavos"], i["nome"]))
-
-
-def orcamentos(usuario, realizado: dict, previsto: dict, categorias: dict, mes) -> list[dict]:
-    """Gasto x limite. Orçamento de categoria pai inclui as subcategorias. As faixas usam o
-    realizado; `pode_estourar` diz se realizado + previsto passa do limite."""
-    filhas = defaultdict(list)
-    for pk, categoria in categorias.items():
-        if categoria["categoria_pai"]:
-            filhas[categoria["categoria_pai"]].append(pk)
-
-    itens = []
-    for orc in Orcamento.objects.filter(usuario=usuario, mes_referencia=mes).select_related(
-        "categoria"
-    ):
-        ids = [orc.categoria_id, *filhas.get(orc.categoria_id, [])]
-        gasto = sum(realizado.get(i, 0) for i in ids)
-        falta = sum(previsto.get(i, 0) for i in ids)
-        itens.append(
-            {
-                "orcamento": orc.pk,
-                "categoria": orc.categoria_id,
-                "nome": orc.categoria.nome,
-                "gasto_centavos": gasto,
-                "previsto_centavos": falta,
-                "limite_centavos": orc.limite_centavos,
-                "restante_centavos": orc.limite_centavos - gasto,
-                "percentual": percentual(gasto, orc.limite_centavos),
-                "percentual_com_previsto": percentual(gasto + falta, orc.limite_centavos),
-                "pode_estourar": gasto + falta > orc.limite_centavos,
-            }
-        )
-    return sorted(
-        itens, key=lambda i: (i["percentual"], i["percentual_com_previsto"]), reverse=True
-    )
 
 
 def _limite_proximas_contas(hoje: datetime.date) -> datetime.date:
@@ -494,7 +454,9 @@ def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> di
             movimento.realizado, movimento.previsto, categorias
         ),
         "proximas_contas": proximas_contas(usuario, hoje, planejamento),
-        "orcamentos": orcamentos(usuario, movimento.realizado, movimento.previsto, categorias, mes),
+        "orcamentos": progresso_dos_orcamentos(
+            usuario, movimento.realizado, movimento.previsto, categorias, mes
+        ),
         "maiores_gastos": maiores_gastos(do_mes),
         "alertas": alertas(usuario, mes, hoje, conexoes),
         "ultima_sincronizacao": ultima_sincronizacao(conexoes),

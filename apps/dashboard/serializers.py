@@ -2,6 +2,8 @@
 
 from rest_framework import serializers
 
+from apps.financas.services.orcamentos import Faixa
+
 from .projecao import TIPOS_DE_MES
 
 
@@ -50,6 +52,10 @@ class OrcamentoResumoSerializer(serializers.Serializer):
     percentual = serializers.FloatField(help_text="Realizado / limite: define a faixa.")
     percentual_com_previsto = serializers.FloatField()
     pode_estourar = serializers.BooleanField(help_text="Realizado + previsto passa do limite.")
+    faixa = serializers.ChoiceField(
+        choices=Faixa.CHOICES,
+        help_text="Pelo realizado: normal, alerta (a partir de 80%) ou estourado (de 100%).",
+    )
 
 
 class MaiorGastoSerializer(serializers.Serializer):

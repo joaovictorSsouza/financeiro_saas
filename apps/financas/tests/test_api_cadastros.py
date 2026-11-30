@@ -86,12 +86,16 @@ def test_apagar_categoria_em_uso_por_recorrencia_da_409(cliente_autenticado, usu
     assert cliente_autenticado.delete(f"{CATEGORIAS}{rec.categoria_id}/").status_code == 409
 
 
-def test_apagar_categoria_deixa_transacoes_sem_categoria(cliente_autenticado, usuario):
+def test_apagar_categoria_com_transacoes_da_409_e_nao_apaga(cliente_autenticado, usuario):
     categoria = CategoriaFactory(usuario=usuario)
     transacao = TransacaoFactory(usuario=usuario, categoria=categoria)
-    assert cliente_autenticado.delete(f"{CATEGORIAS}{categoria.pk}/").status_code == 204
+    resposta = cliente_autenticado.delete(f"{CATEGORIAS}{categoria.pk}/")
+    assert resposta.status_code == 409
+    assert resposta.json()["detail"] == (
+        "Esta categoria tem 1 transação. Desative-a em vez de apagar."
+    )
     transacao.refresh_from_db()
-    assert transacao.categoria is None
+    assert transacao.categoria == categoria
 
 
 def test_isolamento_categorias(cliente_autenticado, outro_usuario):

@@ -42,7 +42,19 @@ export function ProvedorAvisos({ children }: { children: ReactNode }) {
                 : 'border-divisoria bg-elevado text-texto',
             )}
           >
-            <span className="flex-1">{aviso.mensagem}</span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span>{aviso.mensagem}</span>
+              {aviso.detalhe && (
+                <span
+                  className={cx(
+                    'text-xs',
+                    aviso.detalhe.tom === 'despesa' ? 'text-despesa' : 'text-alerta',
+                  )}
+                >
+                  {aviso.detalhe.texto}
+                </span>
+              )}
+            </span>
             {aviso.acao && (
               <button
                 type="button"

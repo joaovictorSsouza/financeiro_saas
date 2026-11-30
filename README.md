@@ -154,19 +154,23 @@ O login e o registro têm limite de requisições por IP (padrão: 5/min e 10/ho
 
 | Rota | Descrição |
 |---|---|
-| `/api/v1/categorias/` | CRUD. Até 2 níveis (pai > subcategoria). Filtros: `tipo`, `ativa`, `categoria_pai`, `raiz` |
+| `/api/v1/categorias/` | CRUD. Até 2 níveis (pai > subcategoria). Filtros: `tipo`, `ativa`, `categoria_pai`, `raiz`. Categoria em uso (transações, contas fixas ou subcategorias) dá 409: desative (`ativa=false`, vale também para as subcategorias) |
 | `/api/v1/contas/` | CRUD de contas (corrente, poupança, cartão, carteira, outro). `saldo_centavos` é o saldo de hoje; cartão aceita `dia_fechamento` e `dia_vencimento`. Filtros: `tipo`, `ativa` |
 | `GET /api/v1/contas/{id}/fatura/` | Próxima fatura do cartão (fechamento, vencimento, valor); 204 se não é cartão |
 | `POST /api/v1/transferencias/` | Transferência entre contas próprias (pagar fatura = destino cartão): `{origem, destino, valor_centavos, data}` |
-| `/api/v1/transacoes/` | CRUD. Filtros: `mes=AAAA-MM`, `conta`, `categoria` (inclui subcategorias), `sem_categoria`, `tipo`, `ignorada`, `busca` (descrição ou valor: `45,90`) |
+| `/api/v1/transacoes/` | CRUD. A criação devolve `alerta_orcamento` quando o lançamento faz a categoria passar de 80% ou 100% do orçamento. Filtros: `mes=AAAA-MM`, `conta`, `categoria` (inclui subcategorias), `sem_categoria`, `tipo`, `ignorada`, `busca` (descrição ou valor: `45,90`) |
 | `POST/DELETE /api/v1/transacoes/{id}/dividir/` | Divide em partes `{"itens": [{categoria, valor_centavos, descricao?}]}` (soma = valor) / desfaz |
 | `/api/v1/regras/` | CRUD de regras de categoria (`contem`, `comeca_com`, `igual`; sem acentos e sem caixa) |
 | `POST /api/v1/regras/aplicar/` | Reaplica as regras nas transações sem categoria manual |
+| `POST /api/v1/regras/previa/` | Quantas transações existentes uma regra pegaria (`{operador, valor, categoria?}`), sem gravar |
+| `POST /api/v1/regras/reordenar/` | `{ids: [...]}` com todas as regras, da que vale primeiro para a última |
+| `GET /api/v1/transacoes/exportar/?mes=AAAA-MM` | CSV (`;`, UTF-8 com BOM, valor com vírgula) do mês ou de `?inicio=&fim=` (até 5 anos) |
 | `/api/v1/recorrencias/` | CRUD de contas e receitas fixas (e parcelados com `total_parcelas`) |
 | `GET /api/v1/ocorrencias/?mes=AAAA-MM` | Contas e receitas do mês (gera as que faltam). Filtros: `status` (`prevista`, `paga`, `atrasada`, `agendada`), `tipo` |
 | `POST /api/v1/ocorrencias/{id}/marcar-paga/` | `{transacao?, paga_em?}` |
 | `POST /api/v1/ocorrencias/{id}/desmarcar/` | Volta para prevista (e não casa mais sozinha) |
-| `/api/v1/orcamentos/` | CRUD de limites por categoria e mês. Filtros: `mes`, `categoria` |
+| `/api/v1/orcamentos/` | CRUD de limites por categoria e mês. Filtros: `mes`, `categoria`. `repetir: true` copia o limite para os 11 meses seguintes sem orçamento |
+| `GET /api/v1/dashboard/orcamentos/?mes=AAAA-MM` | Orçamentos do mês com o gasto realizado, o previsto, a faixa (normal, alerta ≥ 80%, estourado ≥ 100%) e `pode_estourar` |
 | `GET /api/v1/dashboard/resumo/?mes=AAAA-MM` | Resumo do mês (saldo de hoje, receitas × despesas, `fim_do_mes` com o detalhamento, `proximos_meses`, gastos por categoria, orçamentos, alertas...) |
 | `GET /api/v1/dashboard/fim-do-mes/?mes=AAAA-MM` | O que entrou no cálculo do fim do mês: agendadas, ocorrências previstas (e atrasadas), faturas |
 | `GET /api/v1/dashboard/evolucao/?meses=6` | Receitas e despesas por mês (`ate=AAAA-MM` opcional) |

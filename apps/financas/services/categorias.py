@@ -1,32 +1,35 @@
 from django.db import transaction
+from django.db.models import Count
 
 from apps.financas.models import Categoria
 
-# (nome, ícone, cor, subcategorias). Ícones são nomes de SF Symbols, usados pelo PWA.
+# (nome, ícone, cor, subcategorias). Ícones são nomes de SF Symbols, usados pelo PWA. As cores
+# são a paleta do design (docs/design/telas/), com contraste no tema escuro; a subcategoria
+# usa a cor da pai.
 CATEGORIAS_PADRAO_GASTO = [
-    ("Moradia", "house", "#8D6E63", []),
+    ("Moradia", "house", "#C6F36B", []),
     (
         "Alimentação",
         "fork.knife",
-        "#EF6C00",
+        "#F3C96B",
         [
-            ("Mercado", "cart", "#F57C00"),
-            ("Restaurante", "fork.knife", "#FB8C00"),
-            ("Delivery", "bag", "#FFA726"),
+            ("Mercado", "cart", "#F3C96B"),
+            ("Restaurante", "fork.knife", "#F3C96B"),
+            ("Delivery", "bag", "#F3C96B"),
         ],
     ),
-    ("Transporte", "car", "#1E88E5", []),
-    ("Saúde", "cross.case", "#E53935", []),
-    ("Lazer", "gamecontroller", "#8E24AA", []),
-    ("Compras", "bag", "#D81B60", []),
-    ("Assinaturas", "repeat", "#5E35B1", []),
-    ("Educação", "book", "#3949AB", []),
-    ("Outros", "ellipsis.circle", "#757575", []),
+    ("Transporte", "car", "#6BC4F3", []),
+    ("Saúde", "cross.case", "#FF8A6B", []),
+    ("Lazer", "face.smiling", "#B79BFF", []),
+    ("Compras", "bag", "#F39BCF", []),
+    ("Assinaturas", "tv", "#8FA2FF", []),
+    ("Educação", "book", "#6BE3C4", []),
+    ("Outros", "ellipsis.circle", "#8C97A2", []),
 ]
 CATEGORIAS_PADRAO_RECEITA = [
-    ("Salário", "banknote", "#43A047", []),
+    ("Salário", "banknote", "#C6F36B", []),
     # "Outros" já existe como gasto e a unicidade é por (usuario, nome, categoria_pai).
-    ("Outras receitas", "ellipsis.circle", "#7CB342", []),
+    ("Outras receitas", "wallet.pass", "#8FD36B", []),
 ]
 
 
@@ -54,3 +57,28 @@ def _obter_ou_criar(usuario, nome, tipo, icone, cor, pai):
         categoria_pai=pai,
         defaults={"tipo": tipo, "icone": icone, "cor": cor},
     )
+
+
+def _plural(n: int, singular: str, plural: str) -> str:
+    return f"{n} {singular if n == 1 else plural}"
+
+
+def mensagem_categoria_em_uso(categoria: Categoria) -> str | None:
+    """Mensagem do 409 se a categoria (ou uma subcategoria) está em uso; senão None.
+    Uma query."""
+    uso = Categoria.objects.filter(pk=categoria.pk).aggregate(
+        transacoes=Count("transacoes", distinct=True),
+        recorrencias=Count("recorrencias", distinct=True),
+        subcategorias=Count("subcategorias", distinct=True),
+    )
+    partes = []
+    if uso["transacoes"]:
+        partes.append(_plural(uso["transacoes"], "transação", "transações"))
+    if uso["recorrencias"]:
+        partes.append(_plural(uso["recorrencias"], "conta fixa", "contas fixas"))
+    if uso["subcategorias"]:
+        partes.append(_plural(uso["subcategorias"], "subcategoria", "subcategorias"))
+    if not partes:
+        return None
+    lista = partes[0] if len(partes) == 1 else f"{', '.join(partes[:-1])} e {partes[-1]}"
+    return f"Esta categoria tem {lista}. Desative-a em vez de apagar."

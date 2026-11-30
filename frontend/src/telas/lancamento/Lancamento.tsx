@@ -10,6 +10,7 @@ import { useMapaCategorias } from '@/estado/useMapaCategorias';
 import type { MapaCategorias } from '@/lib/categorias';
 import { contaPadrao, contasAtivas, gravarUltimaConta } from '@/lib/contas';
 import { dataCurta, hojeISO } from '@/lib/datas';
+import { detalheDoAlertaDeOrcamento } from '@/lib/dashboard';
 import { formatarCentavos } from '@/lib/dinheiro';
 import { BotaoLink, Botao } from '@/ui/Botao';
 import { CampoValor } from '@/ui/CampoValor';
@@ -147,6 +148,7 @@ function FormLancamento({
         mensagem: criada.agendada
           ? `${gasto ? 'Gasto' : 'Receita'} de ${formatarCentavos(valor)} agendado para ${dataCurta(criada.data)}: entra no saldo nesse dia.`
           : `${gasto ? 'Gasto' : 'Receita'} de ${formatarCentavos(valor)} salvo.`,
+        detalhe: detalheDoAlertaDeOrcamento(criada.alerta_orcamento),
         acao: {
           rotulo: 'Desfazer',
           aoTocar: () =>

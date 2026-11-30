@@ -11,7 +11,10 @@ import { LayoutApp } from '@/layout/LayoutApp';
 import { persistirCache, restaurarCache } from '@/lib/cachePersistido';
 import { criarQueryClient } from '@/lib/queryClient';
 import { AvisoAtualizacao } from '@/pwa/AvisoAtualizacao';
-import { Ajustes } from '@/telas/Ajustes';
+import { Ajustes } from '@/telas/ajustes/Ajustes';
+import { Categorias } from '@/telas/ajustes/Categorias';
+import { Orcamentos } from '@/telas/ajustes/Orcamentos';
+import { Regras } from '@/telas/ajustes/Regras';
 import { Analises } from '@/telas/Analises';
 import { Login } from '@/telas/auth/Login';
 import { Registro } from '@/telas/auth/Registro';
@@ -58,6 +61,9 @@ const router = createBrowserRouter([
                   { path: '/analises', element: <Analises /> },
                   { path: '/ajustes', element: <Ajustes /> },
                   { path: '/ajustes/contas', element: <MinhasContas /> },
+                  { path: '/ajustes/categorias', element: <Categorias /> },
+                  { path: '/ajustes/regras', element: <Regras /> },
+                  { path: '/ajustes/orcamentos', element: <Orcamentos /> },
                 ],
               },
             ],

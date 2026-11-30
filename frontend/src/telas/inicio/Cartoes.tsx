@@ -4,20 +4,15 @@ import { Link } from 'react-router';
 import type { Esquemas } from '@/api/cliente';
 import type { EvolucaoMes, Resumo } from '@/api/consultas';
 import { COR_SEM_CATEGORIA, type MapaCategorias } from '@/lib/categorias';
-import {
-  alertasVisiveis,
-  corDoOrcamento,
-  faixaDoOrcamento,
-  textoComparacao,
-} from '@/lib/dashboard';
+import { alertasVisiveis, textoComparacao } from '@/lib/dashboard';
 import { diaMes, diasEntre, hojeISO, lerData, prazoVencimento } from '@/lib/datas';
 import { formatarCentavos, somarCentavos } from '@/lib/dinheiro';
 import { agruparMenores, percentualInteiro } from '@/lib/graficos';
 import { mesDaData, nomeDoMes, partesDoMes, rotuloMesCurto, somarMeses, type Mes } from '@/lib/mes';
-import { BarraProgresso } from '@/ui/BarraProgresso';
 import { Cartao } from '@/ui/Cartao';
 import { cx } from '@/ui/classes';
 import { BarrasMensais, Rosca, type FatiaRosca } from '@/ui/Graficos';
+import { LinhaOrcamento } from '@/ui/LinhaOrcamento';
 
 const brl = (c: number) => formatarCentavos(c);
 const brlCompacto = (c: number) => formatarCentavos(c, { compacto: true });
@@ -246,46 +241,14 @@ export function CartaoOrcamentos({
   mapa: MapaCategorias;
 }) {
   if (orcamentos.length === 0) return null;
+  // Os mais perto do limite (o backend já ordena).
   return (
-    <Cartao titulo="Orçamentos">
-      {orcamentos.map((o) => {
-        const percentual = o.percentual;
-        const faixa = faixaDoOrcamento(percentual);
-        const cor = corDoOrcamento(percentual, mapa.cor(o.categoria));
-        const destacado = faixa !== 'normal';
-        const podeEstourar = o.pode_estourar && faixa !== 'estourado';
-        return (
-          <Link
-            key={o.orcamento}
-            to={`/transacoes?categoria=${o.categoria}`}
-            className="flex flex-col gap-1.5"
-          >
-            <span className="flex justify-between gap-2 text-[13px]">
-              <span className="min-w-0 truncate">{o.nome}</span>
-              <span className="shrink-0 num" style={destacado ? { color: cor } : undefined}>
-                <span className={destacado ? undefined : 'text-secundario'}>
-                  {brlCompacto(o.gasto_centavos)} de{' '}
-                  {formatarCentavos(o.limite_centavos, { compacto: true, semMoeda: true })}
-                </span>
-              </span>
-            </span>
-            <BarraProgresso
-              percentual={percentual}
-              previsto={o.percentual_com_previsto - percentual}
-              cor={cor}
-              rotulo={`Orçamento de ${o.nome}`}
-            />
-            {o.previsto_centavos > 0 && (
-              <span className="flex justify-between gap-2 text-[11px] text-secundario">
-                <span className="min-w-0 truncate">
-                  + <span className="num">{brlCompacto(o.previsto_centavos)}</span> previsto
-                </span>
-                {podeEstourar && <span className="shrink-0 text-alerta">pode estourar</span>}
-              </span>
-            )}
-          </Link>
-        );
-      })}
+    <Cartao titulo="Orçamentos" acao={{ rotulo: 'Ver todos', para: '/ajustes/orcamentos' }}>
+      {orcamentos.slice(0, 4).map((o) => (
+        <Link key={o.orcamento} to={`/transacoes?categoria=${o.categoria}`}>
+          <LinhaOrcamento orcamento={o} corCategoria={mapa.cor(o.categoria)} />
+        </Link>
+      ))}
     </Cartao>
   );
 }

@@ -212,14 +212,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+         * @description Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+         *     em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+         *     Apagar leva junto as regras e os orçamentos dela.
          */
         get: operations["categorias_list"];
         put?: never;
         /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+         * @description Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+         *     em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+         *     Apagar leva junto as regras e os orçamentos dela.
          */
         post: operations["categorias_create"];
         delete?: never;
@@ -236,26 +238,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+         * @description Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+         *     em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+         *     Apagar leva junto as regras e os orçamentos dela.
          */
         get: operations["categorias_retrieve"];
         /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+         * @description Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+         *     em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+         *     Apagar leva junto as regras e os orçamentos dela.
          */
         put: operations["categorias_update"];
         post?: never;
         /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+         * @description Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+         *     em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+         *     Apagar leva junto as regras e os orçamentos dela.
          */
         delete: operations["categorias_destroy"];
         options?: never;
         head?: never;
         /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+         * @description Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+         *     em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+         *     Apagar leva junto as regras e os orçamentos dela.
          */
         patch: operations["categorias_partial_update"];
         trace?: never;
@@ -348,6 +354,26 @@ export interface paths {
          *     que vencem no mês.
          */
         get: operations["dashboard_fim_do_mes_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/orcamentos/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Orçamentos do mês com o gasto realizado e o previsto (a tela de orçamentos), do mais
+         *     perto do limite. A faixa usa o realizado.
+         */
+        get: operations["dashboard_orcamentos_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -646,8 +672,45 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Reaplica as regras em todas as transações sem categoria manual. */
+        /**
+         * @description Reaplica as regras em todas as transações sem categoria manual (as categorias
+         *     escolhidas pelo usuário nunca mudam).
+         */
         post: operations["regras_aplicar_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/regras/previa/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Quantas transações existentes a regra pegaria, sem gravar nada. */
+        post: operations["regras_previa_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/regras/reordenar/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Define a ordem das regras: a primeira da lista vale primeiro (maior prioridade). */
+        post: operations["regras_reordenar_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -734,6 +797,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/transacoes/exportar/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description CSV das transações de um período (`?mes=` ou `?inicio=&fim=`), como na listagem
+         *     padrão (as partes de uma divisão no lugar da original). Separador `;`, UTF-8 com BOM,
+         *     datas dd/mm/aaaa e valor em reais com vírgula (negativo nas saídas).
+         */
+        get: operations["transacoes_exportar_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/transferencias/": {
         parameters: {
             query?: never;
@@ -777,6 +861,14 @@ export interface components {
             mensagem: string;
             /** Format: uuid */
             transacao: string | null;
+        };
+        AlertaOrcamento: {
+            /** Format: uuid */
+            categoria: string;
+            nome: string;
+            /** Format: double */
+            percentual: number;
+            faixa: components["schemas"]["FaixaEnum"];
         };
         /**
          * @description * `descricao` - Descrição
@@ -1007,6 +1099,22 @@ export interface components {
             despesas: number;
             resultado: number;
         };
+        ExemploPrevia: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            data: string;
+            descricao: string;
+            valor_centavos: number;
+            tipo: string;
+        };
+        /**
+         * @description * `normal` - normal
+         *     * `alerta` - alerta
+         *     * `estourado` - estourado
+         * @enum {string}
+         */
+        FaixaEnum: "normal" | "alerta" | "estourado";
         /**
          * @description Fatura do cartão (projetada). Sem os dias de fechamento e vencimento, o app considera
          *     o mês civil (fecha e vence no último dia do mês).
@@ -1216,6 +1324,8 @@ export interface components {
              * Format: int64
              */
             limite_centavos: number;
+            /** @description Quantos meses seguintes receberam o limite (só com `repetir`). */
+            readonly meses_repetidos: number;
         };
         OrcamentoRequest: {
             /** Format: uuid */
@@ -1230,6 +1340,11 @@ export interface components {
              * Format: int64
              */
             limite_centavos: number;
+            /**
+             * @description Copia o limite para os 11 meses seguintes que ainda não têm orçamento desta categoria (não muda os que já existem).
+             * @default false
+             */
+            repetir: boolean;
         };
         OrcamentoResumo: {
             /** Format: uuid */
@@ -1252,6 +1367,14 @@ export interface components {
             percentual_com_previsto: number;
             /** @description Realizado + previsto passa do limite. */
             pode_estourar: boolean;
+            /**
+             * @description Pelo realizado: normal, alerta (a partir de 80%) ou estourado (de 100%).
+             *
+             *     * `normal` - normal
+             *     * `alerta` - alerta
+             *     * `estourado` - estourado
+             */
+            faixa: components["schemas"]["FaixaEnum"];
         };
         /**
          * @description * `manual` - Manual
@@ -1460,6 +1583,11 @@ export interface components {
              * Format: int64
              */
             limite_centavos?: number;
+            /**
+             * @description Copia o limite para os 11 meses seguintes que ainda não têm orçamento desta categoria (não muda os que já existem).
+             * @default false
+             */
+            repetir: boolean;
         };
         PatchedRecorrenciaRequest: {
             tipo?: components["schemas"]["TipoRecorrenciaEnum"];
@@ -1520,6 +1648,13 @@ export interface components {
             ignorada?: boolean;
             /** Observação */
             observacao?: string;
+        };
+        PreviaRegraRequest: {
+            /** @default contem */
+            operador: components["schemas"]["OperadorEnum"];
+            valor: string;
+            /** Format: uuid */
+            categoria?: string | null;
         };
         ProjecaoMes: {
             /** Format: date */
@@ -1636,6 +1771,10 @@ export interface components {
             /** @description Maior número = aplicada primeiro. */
             prioridade?: number;
         };
+        ReordenarRegrasRequest: {
+            /** @description Todas as regras, da que vale primeiro para a última. */
+            ids: string[];
+        };
         ResultadoAplicarRegras: {
             alteradas: number;
         };
@@ -1646,6 +1785,13 @@ export interface components {
          * @enum {string}
          */
         ResultadoEnum: "sucesso" | "parcial" | "erro";
+        ResultadoPreviaRegra: {
+            /** @description Transações sem categoria manual (e não divididas) que a regra pegaria. */
+            total: number;
+            /** @description Quantas delas mudariam de categoria (só com `categoria`). */
+            mudariam: number | null;
+            exemplos: components["schemas"]["ExemploPrevia"][];
+        };
         ResultadoSincronizacao: {
             enfileirada: boolean;
             detail: string;
@@ -1832,6 +1978,8 @@ export interface components {
              * @description Numa transferência, a conta da outra perna.
              */
             readonly transferencia_conta: string | null;
+            /** @description Só na resposta da criação: o lançamento fez a categoria passar de 80% (alerta) ou de 100% (estourado) do orçamento do mês. */
+            readonly alerta_orcamento: components["schemas"]["AlertaOrcamento"] | null;
         };
         TransacaoRequest: {
             /** Format: uuid */
@@ -2605,6 +2753,28 @@ export interface operations {
             };
         };
     };
+    dashboard_orcamentos_list: {
+        parameters: {
+            query?: {
+                /** @description AAAA-MM (padrão: mês atual) */
+                mes?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrcamentoResumo"][];
+                };
+            };
+        };
+    };
     dashboard_resumo_retrieve: {
         parameters: {
             query?: {
@@ -3240,6 +3410,51 @@ export interface operations {
             };
         };
     };
+    regras_previa_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviaRegraRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultadoPreviaRegra"];
+                };
+            };
+        };
+    };
+    regras_reordenar_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReordenarRegrasRequest"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     transacoes_list: {
         parameters: {
             query?: {
@@ -3448,6 +3663,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Transacao"];
+                };
+            };
+        };
+    };
+    transacoes_exportar_retrieve: {
+        parameters: {
+            query?: {
+                /** @description AAAA-MM-DD */
+                fim?: string;
+                /** @description AAAA-MM-DD */
+                inicio?: string;
+                /** @description AAAA-MM (ou use inicio e fim) */
+                mes?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
         };

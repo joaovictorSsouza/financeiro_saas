@@ -1,7 +1,9 @@
 import datetime
 
 from django.db.models import Case, CharField, F, OuterRef, Prefetch, Q, Subquery, Value, When
+from django.http import HttpResponse
 from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers as drf_serializers
 from rest_framework.decorators import action
@@ -23,19 +25,31 @@ from .models import (
 )
 from .services import casamento, saldos
 from .services import transacoes as servico_transacoes
+from .services.categorias import mensagem_categoria_em_uso
+from .services.exportacao import gerar_csv, periodo_da_exportacao
 from .services.ocorrencias import sincronizar_recorrencia
-from .services.regras import aplicar_regras_em_lote
+from .services.regras import aplicar_regras_em_lote, previa_regra, reordenar_regras
 from .services.transferencias import TransferenciaInvalida, criar_transferencia
 
 
 class CategoriaViewSet(DoUsuarioViewSet):
+    """Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+    em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+    Apagar leva junto as regras e os orçamentos dela."""
+
     model = Categoria
     serializer_class = serializers.CategoriaSerializer
     filterset_class = filtros.CategoriaFiltro
-    mensagem_protegido = "Categoria usada em recorrências: troque a categoria ou desative-a."
+    mensagem_protegido = "Categoria usada em contas fixas: desative-a em vez de apagar."
 
     def get_queryset(self):
         return super().get_queryset().select_related("categoria_pai")
+
+    def perform_destroy(self, instance):
+        mensagem = mensagem_categoria_em_uso(instance)
+        if mensagem:
+            raise Conflito(mensagem)
+        super().perform_destroy(instance)
 
 
 class ContaFinanceiraViewSet(DoUsuarioViewSet):
@@ -78,8 +92,34 @@ class RegraCategoriaViewSet(DoUsuarioViewSet):
     @extend_schema(request=None, responses=serializers.ResultadoAplicarRegrasSerializer)
     @action(detail=False, methods=["post"])
     def aplicar(self, request):
-        """Reaplica as regras em todas as transações sem categoria manual."""
+        """Reaplica as regras em todas as transações sem categoria manual (as categorias
+        escolhidas pelo usuário nunca mudam)."""
         return Response({"alteradas": aplicar_regras_em_lote(request.user)})
+
+    @extend_schema(
+        request=serializers.PreviaRegraSerializer,
+        responses=serializers.ResultadoPreviaRegraSerializer,
+    )
+    @action(detail=False, methods=["post"])
+    def previa(self, request):
+        """Quantas transações existentes a regra pegaria, sem gravar nada."""
+        entrada = serializers.PreviaRegraSerializer(
+            data=request.data, context=self.get_serializer_context()
+        )
+        entrada.is_valid(raise_exception=True)
+        return Response(previa_regra(request.user, **entrada.validated_data))
+
+    @extend_schema(request=serializers.ReordenarRegrasSerializer, responses={204: None})
+    @action(detail=False, methods=["post"])
+    def reordenar(self, request):
+        """Define a ordem das regras: a primeira da lista vale primeiro (maior prioridade)."""
+        entrada = serializers.ReordenarRegrasSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        try:
+            reordenar_regras(request.user, entrada.validated_data["ids"])
+        except ValueError as erro:
+            raise drf_serializers.ValidationError({"ids": str(erro)}) from erro
+        return Response(status=204)
 
 
 class TransacaoViewSet(DoUsuarioViewSet):
@@ -116,6 +156,32 @@ class TransacaoViewSet(DoUsuarioViewSet):
         if self.action == "list" and incluir not in ("true", "1"):
             queryset = queryset.filter(dividida=False)
         return queryset
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("mes", str, description="AAAA-MM (ou use inicio e fim)"),
+            OpenApiParameter("inicio", str, description="AAAA-MM-DD"),
+            OpenApiParameter("fim", str, description="AAAA-MM-DD"),
+        ],
+        responses={(200, "text/csv"): OpenApiTypes.BINARY},
+        filters=False,
+    )
+    @action(detail=False, methods=["get"], pagination_class=None, filterset_class=None)
+    def exportar(self, request):
+        """CSV das transações de um período (`?mes=` ou `?inicio=&fim=`), como na listagem
+        padrão (as partes de uma divisão no lugar da original). Separador `;`, UTF-8 com BOM,
+        datas dd/mm/aaaa e valor em reais com vírgula (negativo nas saídas)."""
+        inicio, fim, nome = periodo_da_exportacao(request.query_params)
+        transacoes = (
+            Transacao.objects.filter(
+                usuario=request.user, dividida=False, data__gte=inicio, data__lte=fim
+            )
+            .select_related("conta", "categoria__categoria_pai")
+            .order_by("data", "criado_em")
+        )
+        resposta = HttpResponse(gerar_csv(transacoes), content_type="text/csv; charset=utf-8")
+        resposta["Content-Disposition"] = f'attachment; filename="{nome}"'
+        return resposta
 
     def perform_destroy(self, instance):
         if instance.transacao_pai_id:

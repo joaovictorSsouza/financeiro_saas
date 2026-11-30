@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -15,6 +16,7 @@ from .models import (
 )
 from .services import saldos
 from .services import transacoes as servico
+from .services.orcamentos import MESES_REPETIDOS, Faixa, alerta_ao_lancar, repetir_orcamento
 from .services.regras import sugerir_regra
 
 CAMPOS_BASE = ("id", "criado_em", "atualizado_em")
@@ -40,7 +42,21 @@ class CategoriaSerializer(serializers.ModelSerializer):
             repetida = repetida.exclude(pk=self.instance.pk)
         if repetida.exists():
             raise serializers.ValidationError({"nome": "Já existe uma categoria com este nome."})
+        ativa = attrs.get("ativa", getattr(self.instance, "ativa", True))
+        if pai is not None and ativa and not pai.ativa:
+            raise serializers.ValidationError(
+                {"ativa": "Reative a categoria pai antes de reativar a subcategoria."}
+            )
         return attrs
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        mudou_ativa = "ativa" in validated_data and validated_data["ativa"] != instance.ativa
+        instance = super().update(instance, validated_data)
+        if mudou_ativa and instance.categoria_pai_id is None:
+            # Desativar (ou reativar) a pai vale também para as subcategorias.
+            instance.subcategorias.update(ativa=instance.ativa, atualizado_em=timezone.now())
+        return instance
 
 
 class ContaFinanceiraSerializer(serializers.ModelSerializer):
@@ -146,12 +162,58 @@ class ResultadoAplicarRegrasSerializer(serializers.Serializer):
     alteradas = serializers.IntegerField()
 
 
+class PreviaRegraSerializer(serializers.Serializer):
+    operador = serializers.ChoiceField(
+        choices=RegraCategoria.Operador.choices, default=RegraCategoria.Operador.CONTEM
+    )
+    valor = serializers.CharField(max_length=255)
+    categoria = CampoDoUsuario(Categoria, allow_null=True, required=False)
+
+    def validate_valor(self, valor):
+        if not valor.strip():
+            raise serializers.ValidationError("Informe o texto da regra.")
+        return valor.strip()
+
+
+class ExemploPreviaSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    data = serializers.DateField()
+    descricao = serializers.CharField()
+    valor_centavos = serializers.IntegerField()
+    tipo = serializers.CharField()
+
+
+class ResultadoPreviaRegraSerializer(serializers.Serializer):
+    total = serializers.IntegerField(
+        help_text="Transações sem categoria manual (e não divididas) que a regra pegaria."
+    )
+    mudariam = serializers.IntegerField(
+        allow_null=True, help_text="Quantas delas mudariam de categoria (só com `categoria`)."
+    )
+    exemplos = ExemploPreviaSerializer(many=True)
+
+
+class ReordenarRegrasSerializer(serializers.Serializer):
+    ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        allow_empty=False,
+        help_text="Todas as regras, da que vale primeiro para a última.",
+    )
+
+
 def validar_categoria_para_tipo(categoria, tipo):
     """Saída com categoria de receita é inválida. Entrada com categoria de gasto é estorno."""
     if categoria and tipo == Transacao.Tipo.SAIDA and categoria.tipo == Categoria.Tipo.RECEITA:
         raise serializers.ValidationError(
             {"categoria": "Uma saída não pode ter categoria de receita."}
         )
+
+
+class AlertaOrcamentoSerializer(serializers.Serializer):
+    categoria = serializers.UUIDField()
+    nome = serializers.CharField()
+    percentual = serializers.FloatField()
+    faixa = serializers.ChoiceField(choices=Faixa.CHOICES)
 
 
 class SugestaoRegraSerializer(serializers.Serializer):
@@ -188,6 +250,10 @@ class TransacaoSerializer(serializers.ModelSerializer):
     transferencia_conta = serializers.SerializerMethodField(
         help_text="Numa transferência, a conta da outra perna."
     )
+    alerta_orcamento = serializers.SerializerMethodField(
+        help_text="Só na resposta da criação: o lançamento fez a categoria passar de 80% "
+        "(alerta) ou de 100% (estourado) do orçamento do mês."
+    )
 
     class Meta:
         model = Transacao
@@ -218,6 +284,7 @@ class TransacaoSerializer(serializers.ModelSerializer):
             "agendada",
             "transferencia",
             "transferencia_conta",
+            "alerta_orcamento",
         )
         read_only_fields = (
             "transferencia",
@@ -237,6 +304,10 @@ class TransacaoSerializer(serializers.ModelSerializer):
     def get_sugestao_regra(self, obj):
         """Só vem preenchida na resposta da edição que trocou a categoria."""
         return getattr(self, "_sugestao", None) if obj is self.instance else None
+
+    @extend_schema_field(AlertaOrcamentoSerializer(allow_null=True))
+    def get_alerta_orcamento(self, obj):
+        return getattr(self, "_alerta_orcamento", None) if obj is self.instance else None
 
     def get_agendada(self, obj) -> bool:
         hoje = self.context.get("hoje") or timezone.localdate()
@@ -299,7 +370,10 @@ class TransacaoSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        return servico.criar_transacao(**validated_data)
+        transacao = servico.criar_transacao(**validated_data)
+        hoje = self.context.get("hoje") or timezone.localdate()
+        self._alerta_orcamento = alerta_ao_lancar(transacao, hoje)
+        return transacao
 
     def update(self, instance, validated_data):
         categoria_anterior = instance.categoria_id
@@ -423,10 +497,27 @@ class MarcarPagaSerializer(serializers.Serializer):
 class OrcamentoSerializer(serializers.ModelSerializer):
     categoria = CampoDoUsuario(Categoria)
     mes_referencia = serializers.DateField(help_text="Qualquer dia do mês; é gravado como o dia 1.")
+    repetir = serializers.BooleanField(
+        write_only=True,
+        required=False,
+        default=False,
+        help_text=f"Copia o limite para os {MESES_REPETIDOS} meses seguintes que ainda não têm "
+        "orçamento desta categoria (não muda os que já existem).",
+    )
+    meses_repetidos = serializers.SerializerMethodField(
+        help_text="Quantos meses seguintes receberam o limite (só com `repetir`)."
+    )
 
     class Meta:
         model = Orcamento
-        fields = (*CAMPOS_BASE, "categoria", "mes_referencia", "limite_centavos")
+        fields = (
+            *CAMPOS_BASE,
+            "categoria",
+            "mes_referencia",
+            "limite_centavos",
+            "repetir",
+            "meses_repetidos",
+        )
         read_only_fields = CAMPOS_BASE
         extra_kwargs = {"limite_centavos": {"min_value": 1}}
 
@@ -451,6 +542,25 @@ class OrcamentoSerializer(serializers.ModelSerializer):
                 {"categoria": "Já existe orçamento para esta categoria neste mês."}
             )
         return attrs
+
+    def get_meses_repetidos(self, obj) -> int:
+        return getattr(self, "_meses_repetidos", 0) if obj is self.instance else 0
+
+    @transaction.atomic
+    def create(self, validated_data):
+        repetir = validated_data.pop("repetir", False)
+        orcamento = super().create(validated_data)
+        if repetir:
+            self._meses_repetidos = repetir_orcamento(orcamento)
+        return orcamento
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        repetir = validated_data.pop("repetir", False)
+        orcamento = super().update(instance, validated_data)
+        if repetir:
+            self._meses_repetidos = repetir_orcamento(orcamento)
+        return orcamento
 
 
 class TransferenciaSerializer(serializers.Serializer):

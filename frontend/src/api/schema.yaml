@@ -352,8 +352,9 @@ paths:
     get:
       operationId: categorias_list
       description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+        Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+        em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+        Apagar leva junto as regras e os orçamentos dela.
       parameters:
       - in: query
         name: ativa
@@ -405,8 +406,9 @@ paths:
     post:
       operationId: categorias_create
       description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+        Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+        em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+        Apagar leva junto as regras e os orçamentos dela.
       tags:
       - categorias
       requestBody:
@@ -428,8 +430,9 @@ paths:
     get:
       operationId: categorias_retrieve
       description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+        Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+        em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+        Apagar leva junto as regras e os orçamentos dela.
       parameters:
       - in: path
         name: id
@@ -452,8 +455,9 @@ paths:
     put:
       operationId: categorias_update
       description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+        Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+        em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+        Apagar leva junto as regras e os orçamentos dela.
       parameters:
       - in: path
         name: id
@@ -482,8 +486,9 @@ paths:
     patch:
       operationId: categorias_partial_update
       description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+        Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+        em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+        Apagar leva junto as regras e os orçamentos dela.
       parameters:
       - in: path
         name: id
@@ -511,8 +516,9 @@ paths:
     delete:
       operationId: categorias_destroy
       description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+        Categorias. Desativar a pai desativa (e reativar reativa) as subcategorias. Categoria
+        em uso (transações, contas fixas ou subcategorias) não é apagada: 409, desative-a.
+        Apagar leva junto as regras e os orçamentos dela.
       parameters:
       - in: path
         name: id
@@ -771,6 +777,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FimDoMes'
+          description: ''
+  /api/v1/dashboard/orcamentos/:
+    get:
+      operationId: dashboard_orcamentos_list
+      description: |-
+        Orçamentos do mês com o gasto realizado e o previsto (a tela de orçamentos), do mais
+        perto do limite. A faixa usa o realizado.
+      parameters:
+      - in: query
+        name: mes
+        schema:
+          type: string
+        description: 'AAAA-MM (padrão: mês atual)'
+      tags:
+      - dashboard
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrcamentoResumo'
           description: ''
   /api/v1/dashboard/resumo/:
     get:
@@ -1488,7 +1519,9 @@ paths:
   /api/v1/regras/aplicar/:
     post:
       operationId: regras_aplicar_create
-      description: Reaplica as regras em todas as transações sem categoria manual.
+      description: |-
+        Reaplica as regras em todas as transações sem categoria manual (as categorias
+        escolhidas pelo usuário nunca mudam).
       tags:
       - regras
       security:
@@ -1500,6 +1533,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/ResultadoAplicarRegras'
           description: ''
+  /api/v1/regras/previa/:
+    post:
+      operationId: regras_previa_create
+      description: Quantas transações existentes a regra pegaria, sem gravar nada.
+      tags:
+      - regras
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviaRegraRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultadoPreviaRegra'
+          description: ''
+  /api/v1/regras/reordenar/:
+    post:
+      operationId: regras_reordenar_create
+      description: 'Define a ordem das regras: a primeira da lista vale primeiro (maior
+        prioridade).'
+      tags:
+      - regras
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReordenarRegrasRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/transacoes/:
     get:
       operationId: transacoes_list
@@ -1770,6 +1842,41 @@ paths:
               schema:
                 $ref: '#/components/schemas/Transacao'
           description: ''
+  /api/v1/transacoes/exportar/:
+    get:
+      operationId: transacoes_exportar_retrieve
+      description: |-
+        CSV das transações de um período (`?mes=` ou `?inicio=&fim=`), como na listagem
+        padrão (as partes de uma divisão no lugar da original). Separador `;`, UTF-8 com BOM,
+        datas dd/mm/aaaa e valor em reais com vírgula (negativo nas saídas).
+      parameters:
+      - in: query
+        name: fim
+        schema:
+          type: string
+        description: AAAA-MM-DD
+      - in: query
+        name: inicio
+        schema:
+          type: string
+        description: AAAA-MM-DD
+      - in: query
+        name: mes
+        schema:
+          type: string
+        description: AAAA-MM (ou use inicio e fim)
+      tags:
+      - transacoes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+          description: ''
   /api/v1/transferencias/:
     post:
       operationId: transferencias_create
@@ -1842,6 +1949,24 @@ components:
       - mensagem
       - tipo
       - transacao
+    AlertaOrcamento:
+      type: object
+      properties:
+        categoria:
+          type: string
+          format: uuid
+        nome:
+          type: string
+        percentual:
+          type: number
+          format: double
+        faixa:
+          $ref: '#/components/schemas/FaixaEnum'
+      required:
+      - categoria
+      - faixa
+      - nome
+      - percentual
     CampoEnum:
       enum:
       - descricao
@@ -2352,6 +2477,37 @@ components:
       - mes
       - receitas
       - resultado
+    ExemploPrevia:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        data:
+          type: string
+          format: date
+        descricao:
+          type: string
+        valor_centavos:
+          type: integer
+        tipo:
+          type: string
+      required:
+      - data
+      - descricao
+      - id
+      - tipo
+      - valor_centavos
+    FaixaEnum:
+      enum:
+      - normal
+      - alerta
+      - estourado
+      type: string
+      description: |-
+        * `normal` - normal
+        * `alerta` - alerta
+        * `estourado` - estourado
     Fatura:
       type: object
       description: |-
@@ -2797,6 +2953,10 @@ components:
           minimum: 1
           format: int64
           title: Limite (centavos)
+        meses_repetidos:
+          type: integer
+          readOnly: true
+          description: Quantos meses seguintes receberam o limite (só com `repetir`).
       required:
       - atualizado_em
       - categoria
@@ -2804,6 +2964,7 @@ components:
       - id
       - limite_centavos
       - mes_referencia
+      - meses_repetidos
     OrcamentoRequest:
       type: object
       properties:
@@ -2820,6 +2981,12 @@ components:
           minimum: 1
           format: int64
           title: Limite (centavos)
+        repetir:
+          type: boolean
+          writeOnly: true
+          default: false
+          description: Copia o limite para os 11 meses seguintes que ainda não têm
+            orçamento desta categoria (não muda os que já existem).
       required:
       - categoria
       - limite_centavos
@@ -2855,8 +3022,18 @@ components:
         pode_estourar:
           type: boolean
           description: Realizado + previsto passa do limite.
+        faixa:
+          allOf:
+          - $ref: '#/components/schemas/FaixaEnum'
+          description: |-
+            Pelo realizado: normal, alerta (a partir de 80%) ou estourado (de 100%).
+
+            * `normal` - normal
+            * `alerta` - alerta
+            * `estourado` - estourado
       required:
       - categoria
+      - faixa
       - gasto_centavos
       - limite_centavos
       - nome
@@ -3207,6 +3384,12 @@ components:
           minimum: 1
           format: int64
           title: Limite (centavos)
+        repetir:
+          type: boolean
+          writeOnly: true
+          default: false
+          description: Copia o limite para os 11 meses seguintes que ainda não têm
+            orçamento desta categoria (não muda os que já existem).
     PatchedRecorrenciaRequest:
       type: object
       properties:
@@ -3314,6 +3497,23 @@ components:
         observacao:
           type: string
           title: Observação
+    PreviaRegraRequest:
+      type: object
+      properties:
+        operador:
+          allOf:
+          - $ref: '#/components/schemas/OperadorEnum'
+          default: contem
+        valor:
+          type: string
+          minLength: 1
+          maxLength: 255
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - valor
     ProjecaoMes:
       type: object
       properties:
@@ -3560,6 +3760,17 @@ components:
       required:
       - categoria
       - valor
+    ReordenarRegrasRequest:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Todas as regras, da que vale primeiro para a última.
+      required:
+      - ids
     ResultadoAplicarRegras:
       type: object
       properties:
@@ -3577,6 +3788,25 @@ components:
         * `sucesso` - Sucesso
         * `parcial` - Parcial
         * `erro` - Erro
+    ResultadoPreviaRegra:
+      type: object
+      properties:
+        total:
+          type: integer
+          description: Transações sem categoria manual (e não divididas) que a regra
+            pegaria.
+        mudariam:
+          type: integer
+          nullable: true
+          description: Quantas delas mudariam de categoria (só com `categoria`).
+        exemplos:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExemploPrevia'
+      required:
+      - exemplos
+      - mudariam
+      - total
     ResultadoSincronizacao:
       type: object
       properties:
@@ -3973,8 +4203,16 @@ components:
           nullable: true
           readOnly: true
           description: Numa transferência, a conta da outra perna.
+        alerta_orcamento:
+          allOf:
+          - $ref: '#/components/schemas/AlertaOrcamento'
+          nullable: true
+          readOnly: true
+          description: 'Só na resposta da criação: o lançamento fez a categoria passar
+            de 80% (alerta) ou de 100% (estourado) do orçamento do mês.'
       required:
       - agendada
+      - alerta_orcamento
       - atualizado_em
       - categoria_definida_manualmente
       - conta

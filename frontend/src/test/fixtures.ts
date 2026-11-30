@@ -1,5 +1,7 @@
 import type {
   Categoria,
+  OrcamentoDoMes,
+  Regra,
   Conta,
   DetalhamentoFimDoMes,
   Ocorrencia,
@@ -78,6 +80,7 @@ export function transacao(parcial: Partial<Transacao> & { id: string }): Transac
     ignorada: false,
     ignorada_definida_manualmente: false,
     observacao: '',
+    alerta_orcamento: null,
     estorno: false,
     transacao_pai: null,
     dividida: false,
@@ -174,6 +177,34 @@ export function resumo(parcial: Partial<Resumo> = {}): Resumo {
     alertas: [],
     ultima_sincronizacao: null,
     conexoes_bancarias: [],
+    ...parcial,
+  };
+}
+
+export function regra(parcial: Partial<Regra> & { id: string }): Regra {
+  return {
+    ...base,
+    campo: 'descricao',
+    operador: 'contem',
+    valor: 'uber',
+    categoria: 'cat-tra',
+    prioridade: 0,
+    ...parcial,
+  };
+}
+
+export function orcamentoDoMes(
+  parcial: Partial<OrcamentoDoMes> & { orcamento: string; categoria: string; nome: string },
+): OrcamentoDoMes {
+  return {
+    gasto_centavos: 0,
+    previsto_centavos: 0,
+    limite_centavos: 100000,
+    restante_centavos: 100000,
+    percentual: 0,
+    percentual_com_previsto: 0,
+    pode_estourar: false,
+    faixa: 'normal',
     ...parcial,
   };
 }
