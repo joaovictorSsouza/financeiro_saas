@@ -186,11 +186,98 @@ type Estado = {
   recorrencias: Json[];
   ocorrencias: Json[];
   transacoes: Json[];
+  regras: Json[];
+  orcamentos: Json[];
 };
+
+/** Sem acentos e sem caixa, como `services/texto.normalizar` do backend. */
+function normalizar(texto: unknown): string {
+  return (typeof texto === 'string' ? texto : '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+const PERCENTUAL = (parte: number, total: number) => Math.round((parte * 1000) / total) / 10;
+
+function faixa(pct: number) {
+  return pct >= 100 ? 'estourado' : pct >= 80 ? 'alerta' : 'normal';
+}
+
+/** Gasto realizado (até hoje) e previsto (agendado) de um orçamento: categoria + filhas. */
+function gastosDoOrcamento(estado: Estado, orc: Json) {
+  const ids = new Set([
+    orc.categoria,
+    ...estado.categorias.filter((c) => c.categoria_pai === orc.categoria).map((c) => c.id),
+  ]);
+  const mes = String(orc.mes_referencia).slice(0, 7);
+  let gasto = 0;
+  let previsto = 0;
+  for (const t of estado.transacoes) {
+    if (t.tipo !== 'saida' || t.ignorada || !ids.has(t.categoria)) continue;
+    if (!String(t.data).startsWith(mes)) continue;
+    if (String(t.data) > HOJE) previsto += Number(t.valor_centavos);
+    else gasto += Number(t.valor_centavos);
+  }
+  return { gasto, previsto };
+}
+
+function progresso(estado: Estado, orc: Json): Json {
+  const limite = Number(orc.limite_centavos);
+  const { gasto, previsto } = gastosDoOrcamento(estado, orc);
+  const nome = estado.categorias.find((c) => c.id === orc.categoria)?.nome ?? '';
+  const pct = PERCENTUAL(gasto, limite);
+  return {
+    orcamento: orc.id,
+    categoria: orc.categoria,
+    nome,
+    gasto_centavos: gasto,
+    previsto_centavos: previsto,
+    limite_centavos: limite,
+    restante_centavos: limite - gasto,
+    percentual: pct,
+    percentual_com_previsto: PERCENTUAL(gasto + previsto, limite),
+    pode_estourar: gasto + previsto > limite,
+    faixa: faixa(pct),
+  };
+}
+
+function regraCasa(regra: Json, t: Json): boolean {
+  const valor = normalizar(regra.valor);
+  const texto = normalizar(t.descricao);
+  if (regra.operador === 'comeca_com') return texto.startsWith(valor);
+  if (regra.operador === 'igual') return texto === valor;
+  return texto.includes(valor);
+}
+
+/** Resposta que não é JSON (o CSV da exportação). */
+type Arquivo = { arquivo: { nome: string; conteudo: string } };
 
 /** Muitas linhas (para rolar) com textos e valores longos. */
 function semearDadosLongos(estado: Estado) {
   estado.categorias.push(categoria('cat-longa', DESCRICAO_LONGA, 'gasto'));
+  for (let i = 1; i <= 10; i++) {
+    estado.categorias.push(
+      categoria(`cat-sub-${String(i)}`, `${DESCRICAO_LONGA} ${String(i)}`, 'gasto', 'cat-longa'),
+    );
+    estado.regras.push({
+      ...BASE,
+      id: `regra-longa-${String(i)}`,
+      campo: 'descricao',
+      operador: 'contem',
+      valor: DESCRICAO_LONGA,
+      categoria: 'cat-longa',
+      prioridade: 20 - i,
+    });
+    estado.orcamentos.push({
+      ...BASE,
+      id: `orc-longo-${String(i)}`,
+      categoria: i === 1 ? 'cat-longa' : `cat-sub-${String(i)}`,
+      mes_referencia: '2026-11-01',
+      limite_centavos: 100 * i,
+    });
+  }
   for (let i = 1; i <= 8; i++) {
     estado.contas.push(
       conta({
@@ -293,10 +380,22 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
     recorrencias: [],
     ocorrencias: [],
     transacoes: [],
+    regras: [],
+    orcamentos: [],
   };
   if (longos) semearDadosLongos(estado);
   const chamadas: Chamada[] = [];
   const desconhecidas: string[] = [];
+
+  const atualizar = (lista: Json[], id: string | undefined, corpo: Json = {}) => {
+    const item = lista.find((x) => x.id === id);
+    if (item) Object.assign(item, corpo);
+    return item;
+  };
+  const remover = (lista: Json[], id: string | undefined) => {
+    const i = lista.findIndex((x) => x.id === id);
+    if (i >= 0) lista.splice(i, 1);
+  };
 
   const rotas: Record<string, (corpo: Json | undefined, params: string[], url: URL) => unknown> = {
     'POST /api/v1/auth/refresh/': () => ({ access: 'access-e2e', refresh: 'refresh-e2e' }),
@@ -392,9 +491,106 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
         ...corpo,
         agendada: String(corpo.data) > HOJE,
       });
+      // O aviso do orçamento: só se este lançamento mudou a faixa (80% ou 100%).
+      const cat = estado.categorias.find((c) => c.id === corpo.categoria);
+      const orc = estado.orcamentos.find(
+        (o) =>
+          o.mes_referencia === `${String(corpo.data).slice(0, 7)}-01` &&
+          (o.categoria === cat?.id || o.categoria === cat?.categoria_pai),
+      );
+      const antes = orc ? progresso(estado, orc) : null;
       estado.transacoes.unshift(nova);
+      const depois = orc ? progresso(estado, orc) : null;
+      const mudou = depois && antes && depois.faixa !== antes.faixa && depois.faixa !== 'normal';
+      return {
+        ...nova,
+        alerta_orcamento: mudou
+          ? {
+              categoria: depois.categoria,
+              nome: depois.nome,
+              percentual: depois.percentual,
+              faixa: depois.faixa,
+            }
+          : null,
+      };
+    },
+    'GET /api/v1/transacoes/exportar/': (_c, _p, url): Arquivo => {
+      const mes = url.searchParams.get('mes');
+      const nome = mes
+        ? `transacoes_${mes}.csv`
+        : `transacoes_${url.searchParams.get('inicio') ?? ''}_a_${url.searchParams.get('fim') ?? ''}.csv`;
+      return { arquivo: { nome, conteudo: '\ufeffData;Descrição;Categoria;Conta;Tipo;Valor\r\n' } };
+    },
+    // --- Categorias, regras e orçamentos (Ajustes) ------------------------------------
+    'POST /api/v1/categorias/': (corpo = {}) => {
+      const nova = { ...BASE, id: novoId('cat'), ativa: true, icone: '', ...corpo };
+      estado.categorias.push(nova);
       return nova;
     },
+    'PATCH /api/v1/categorias/([^/]+)/': (corpo, [id]) => atualizar(estado.categorias, id, corpo),
+    'GET /api/v1/regras/': () => pagina(estado.regras),
+    'POST /api/v1/regras/': (corpo = {}) => {
+      const nova = { ...BASE, id: novoId('regra'), ...corpo };
+      estado.regras.push(nova);
+      return nova;
+    },
+    'PATCH /api/v1/regras/([^/]+)/': (corpo, [id]) => atualizar(estado.regras, id, corpo),
+    'DELETE /api/v1/regras/([^/]+)/': (_c, [id]) => remover(estado.regras, id),
+    'POST /api/v1/regras/previa/': (corpo = {}) => {
+      const casam = estado.transacoes.filter(
+        (t) => !t.categoria_definida_manualmente && regraCasa(corpo, t),
+      );
+      return {
+        total: casam.length,
+        mudariam: corpo.categoria
+          ? casam.filter((t) => t.categoria !== corpo.categoria).length
+          : null,
+        exemplos: casam.slice(0, 5).map((t) => ({
+          id: t.id,
+          data: t.data,
+          descricao: t.descricao,
+          valor_centavos: t.valor_centavos,
+          tipo: t.tipo,
+        })),
+      };
+    },
+    'POST /api/v1/regras/reordenar/': (corpo = {}) => {
+      const ids = corpo.ids as string[];
+      ids.forEach((id, i) => atualizar(estado.regras, id, { prioridade: ids.length - i }));
+    },
+    'POST /api/v1/regras/aplicar/': () => {
+      const regras = [...estado.regras].sort(
+        (a, b) => Number(b.prioridade ?? 0) - Number(a.prioridade ?? 0),
+      );
+      let alteradas = 0;
+      for (const t of estado.transacoes) {
+        if (t.categoria_definida_manualmente) continue;
+        const regra = regras.find((r) => regraCasa(r, t));
+        if (regra && t.categoria !== regra.categoria) {
+          t.categoria = regra.categoria;
+          alteradas += 1;
+        }
+      }
+      return { alteradas };
+    },
+    'GET /api/v1/dashboard/orcamentos/': (_c, _p, url) => {
+      const mes = `${url.searchParams.get('mes') ?? HOJE.slice(0, 7)}-01`;
+      return estado.orcamentos
+        .filter((o) => o.mes_referencia === mes)
+        .map((o) => progresso(estado, o))
+        .sort((a, b) => Number(b.percentual) - Number(a.percentual));
+    },
+    'POST /api/v1/orcamentos/': (corpo = {}) => {
+      const { repetir, ...dados } = corpo;
+      const novo = { ...BASE, id: novoId('orc'), ...dados };
+      estado.orcamentos.push(novo);
+      return { ...novo, meses_repetidos: repetir ? 11 : 0 };
+    },
+    'PATCH /api/v1/orcamentos/([^/]+)/': (corpo = {}, [id]) => {
+      const { repetir, ...dados } = corpo;
+      return { ...atualizar(estado.orcamentos, id, dados), meses_repetidos: repetir ? 11 : 0 };
+    },
+    'DELETE /api/v1/orcamentos/([^/]+)/': (_c, [id]) => remover(estado.orcamentos, id),
     'POST /api/v1/transferencias/': (corpo = {}) => {
       const grupo = novoId('trf');
       const perna = (tipo: string, contaId: unknown, outra: unknown) =>
@@ -427,7 +623,9 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
       const casou = new RegExp(`^${padrao}$`).exec(url.pathname);
       if (!casou) continue;
       chamadas.push({ metodo, caminho: url.pathname, corpo });
-      return { status: metodo === 'POST' ? 201 : 200, corpo: rota(corpo, casou.slice(1), url) };
+      const resposta = rota(corpo, casou.slice(1), url);
+      if (resposta === undefined) return { status: 204, corpo: undefined };
+      return { status: metodo === 'POST' ? 201 : 200, corpo: resposta };
     }
     desconhecidas.push(`${metodo} ${url.pathname}`);
     return { status: 404, corpo: { detail: 'Rota não prevista na API falsa.' } };
@@ -435,6 +633,20 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
 
   await page.route('**/api/**', async (route) => {
     const { status, corpo } = responder(route.request());
+    if (status === 204) {
+      await route.fulfill({ status });
+      return;
+    }
+    if (corpo && typeof corpo === 'object' && 'arquivo' in corpo) {
+      const { nome, conteudo } = (corpo as Arquivo).arquivo;
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/csv; charset=utf-8',
+        headers: { 'Content-Disposition': `attachment; filename="${nome}"` },
+        body: conteudo,
+      });
+      return;
+    }
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(corpo) });
   });
 

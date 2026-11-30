@@ -138,3 +138,92 @@ test('pagar fatura do cartão', async ({ page }) => {
     { origem: 'conta-cc', destino: 'conta-cartao', valor_centavos: 98000, data: HOJE },
   ]);
 });
+
+test('criar categoria, definir o orçamento e lançar até ver o aviso de 80%', async ({ page }) => {
+  await page.goto('/ajustes');
+  await page.getByRole('link', { name: /Categorias/ }).tap();
+  await page.getByRole('button', { name: 'Nova categoria' }).tap();
+  let painel = page.getByRole('dialog', { name: 'Nova categoria' });
+  await painel.getByLabel('Nome').fill('Pets');
+  await painel.getByRole('button', { name: 'Pets' }).tap();
+  await painel.getByRole('button', { name: 'Roxo' }).tap();
+  await painel.getByRole('button', { name: 'Adicionar categoria' }).tap();
+  await expect(page.getByText('Categoria adicionada.')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Categorias de gasto' })).toContainText('Pets');
+
+  await page.goto('/ajustes/orcamentos');
+  await page.getByRole('button', { name: 'Novo orçamento' }).tap();
+  painel = page.getByRole('dialog', { name: 'Novo orçamento' });
+  await painel.getByRole('button', { name: /Categoria/ }).tap();
+  const seletor = page.getByRole('dialog', { name: 'Categoria do orçamento' });
+  await seletor.getByRole('button', { name: 'Pets' }).tap();
+  await expect(seletor).toBeHidden();
+  await painel.getByLabel('Limite no mês').pressSequentially('100');
+  await painel.getByRole('button', { name: 'Criar orçamento' }).tap();
+  await expect(page.getByText('Orçamento criado e repetido em 11 meses.')).toBeVisible();
+  expect(api.chamadas('POST /api/v1/orcamentos/')).toEqual([
+    expect.objectContaining({ limite_centavos: 10000, repetir: true }),
+  ]);
+
+  await page.goto('/lancamento');
+  await page.getByLabel('Valor', { exact: true }).pressSequentially('85');
+  await page.getByRole('button', { name: 'Pets' }).tap();
+  await page.getByRole('button', { name: 'Salvar gasto' }).tap();
+  const aviso = page.getByRole('status');
+  await expect(aviso).toContainText('Gasto de R$ 85,00 salvo.');
+  await expect(aviso).toContainText('Pets chegou a 85% do orçamento do mês.');
+
+  await page.goto('/ajustes/orcamentos');
+  await expect(page.getByRole('progressbar', { name: 'Orçamento de Pets' })).toHaveAttribute(
+    'aria-valuenow',
+    '85',
+  );
+});
+
+test('criar uma regra vendo a prévia e aplicar às transações existentes', async ({ page }) => {
+  for (const [id, descricao] of [
+    ['t-u1', 'UBER *TRIP 12/11'],
+    ['t-u2', 'Uber trip'],
+    ['t-p', 'Padaria'],
+  ] as const) {
+    api.estado.transacoes.push({
+      id,
+      descricao,
+      data: '2026-11-10',
+      valor_centavos: 2500,
+      tipo: 'saida',
+      categoria: null,
+      categoria_definida_manualmente: false,
+    });
+  }
+  await page.goto('/ajustes/regras');
+  await expect(page.getByText('Nenhuma regra ainda')).toBeVisible();
+  await page.getByRole('button', { name: 'Nova regra' }).tap();
+  const painel = page.getByRole('dialog', { name: 'Nova regra' });
+  await painel.getByLabel('Texto').fill('uber');
+  await painel.getByRole('button', { name: /Categoria/ }).tap();
+  await page
+    .getByRole('dialog', { name: 'Categoria' })
+    .getByRole('button', { name: 'Transporte' })
+    .tap();
+  await expect(painel.getByText('Pegaria 2 transações.')).toBeVisible();
+  await painel.getByRole('button', { name: 'Criar regra' }).tap();
+  await expect(page.getByText(/Regra criada/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Aplicar às transações existentes' }).tap();
+  await expect(page.getByText('2 transações mudaram de categoria.')).toBeVisible();
+  expect(api.estado.transacoes.filter((t) => t.categoria === 'cat-tra')).toHaveLength(2);
+});
+
+test('exportar o CSV do mês pelos Ajustes', async ({ page }) => {
+  await page.goto('/ajustes');
+  await page.getByRole('button', { name: /Exportar CSV/ }).tap();
+  const painel = page.getByRole('dialog', { name: 'Exportar CSV' });
+  await expect(painel.getByLabel('Mês')).toHaveValue('2026-11');
+  await painel.getByRole('button', { name: 'Gerar arquivo' }).tap();
+  await expect(painel.getByText('transacoes_2026-11.csv')).toBeVisible();
+  // No WebKit do Playwright não há Web Share: o app baixa o arquivo.
+  const download = page.waitForEvent('download');
+  await painel.getByRole('button', { name: /arquivo$/ }).tap();
+  expect((await download).suggestedFilename()).toBe('transacoes_2026-11.csv');
+});

@@ -108,6 +108,10 @@ const TELAS: Tela[] = [
     },
   },
   { nome: 'Minhas contas', caminho: '/ajustes/contas', titulo: 'Minhas contas', rodape: barra },
+  { nome: 'Ajustes', caminho: '/ajustes', titulo: 'Ajustes', rodape: barra, curta: true },
+  { nome: 'Categorias', caminho: '/ajustes/categorias', titulo: 'Categorias', rodape: barra },
+  { nome: 'Regras', caminho: '/ajustes/regras', titulo: 'Regras', rodape: barra },
+  { nome: 'Orçamentos', caminho: '/ajustes/orcamentos', titulo: 'Orçamentos', rodape: barra },
   { nome: 'Análises', caminho: '/analises', titulo: 'Análises', rodape: barra, curta: true },
 ];
 
@@ -222,6 +226,27 @@ test('painéis com textos e valores longos não passam da largura', async ({ pag
     .first()
     .tap();
   await conferir('Editar conta');
+
+  await page.goto('/ajustes/categorias');
+  await page
+    .getByRole('button', { name: new RegExp(DESCRICAO_LONGA.slice(0, 20)) })
+    .first()
+    .tap();
+  await conferir('Editar categoria');
+
+  await page.goto('/ajustes/regras');
+  await page
+    .getByRole('button', { name: /Contém/ })
+    .first()
+    .tap();
+  await conferir('Editar regra');
+
+  await page.goto('/ajustes/orcamentos');
+  await page
+    .getByRole('button', { name: new RegExp(DESCRICAO_LONGA.slice(0, 20)) })
+    .first()
+    .tap();
+  await conferir('Editar orçamento');
 });
 
 test('zoom desligado: viewport e toque', async ({ page }) => {
