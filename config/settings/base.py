@@ -169,6 +169,7 @@ SPECTACULAR_SETTINGS = {
         "StatusTransacaoEnum": "apps.financas.models.Transacao.Status",
         "TipoRecorrenciaEnum": "apps.financas.models.Recorrencia.Tipo",
         "StatusOcorrenciaEnum": "apps.financas.models.Ocorrencia.Status",
+        "TipoProjecaoEnum": "apps.dashboard.projecao.TIPOS_DE_MES",
     },
 }
 

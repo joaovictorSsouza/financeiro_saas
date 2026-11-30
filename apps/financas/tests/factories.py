@@ -36,6 +36,14 @@ class ContaFinanceiraFactory(factory.django.DjangoModelFactory):
     instituicao = "Banco Exemplo"
     saldo_centavos = 0
 
+    @classmethod
+    def _adjust_kwargs(cls, **kwargs):
+        """Numa conta manual, `saldo_centavos=` é o saldo informado sem transações: vira a
+        âncora (`saldo_inicial_centavos`). Na conta da Pluggy, é o saldo do banco."""
+        if not kwargs.get("pluggy_account_id") and "saldo_inicial_centavos" not in kwargs:
+            kwargs["saldo_inicial_centavos"] = kwargs.get("saldo_centavos", 0)
+        return kwargs
+
 
 class TransacaoFactory(factory.django.DjangoModelFactory):
     """Grava direto no banco (não passa pelo serviço, então não mexe no saldo)."""

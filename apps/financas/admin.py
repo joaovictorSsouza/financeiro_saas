@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.utils import timezone
 
 from .models import (
     Categoria,
@@ -9,6 +10,7 @@ from .models import (
     RegraCategoria,
     Transacao,
 )
+from .services import saldos
 from .services import transacoes as servico_transacoes
 from .services.ocorrencias import sincronizar_recorrencia
 
@@ -33,15 +35,29 @@ class CategoriaAdmin(AdminDoUsuario):
 
 @admin.register(ContaFinanceira)
 class ContaFinanceiraAdmin(AdminDoUsuario):
-    list_display = ("nome", "tipo", "instituicao", "saldo_centavos", "ativa", "usuario")
+    """Conta manual: o saldo de hoje é calculado (âncora + transações até hoje); edite a
+    âncora (`saldo inicial`) só se souber o que está fazendo. Conta Pluggy: o saldo vem do
+    banco."""
+
+    list_display = ("nome", "tipo", "instituicao", "saldo_de_hoje", "ativa", "usuario")
     list_filter = ("usuario", "tipo", "ativa")
     search_fields = ("nome", "instituicao", "pluggy_account_id")
     raw_id_fields = ("conexao_pluggy",)
+    readonly_fields = ("saldo_de_hoje",)
+
+    def get_queryset(self, request):
+        return saldos.com_saldo(super().get_queryset(request), timezone.localdate())
+
+    @admin.display(description="saldo de hoje (centavos)")
+    def saldo_de_hoje(self, obj):
+        saldo = getattr(obj, "saldo_hoje", None)
+        return saldos.saldo_hoje(obj, timezone.localdate()) if saldo is None else saldo
 
 
 @admin.register(Transacao)
 class TransacaoAdmin(AdminDoUsuario):
-    """Salvar e apagar passam pelos serviços para manter o saldo das contas manuais."""
+    """Salvar e apagar passam pelos serviços (regras, casamento e as duas pernas de uma
+    transferência)."""
 
     list_display = ("data", "descricao", "valor_centavos", "tipo", "categoria", "conta", "usuario")
     list_filter = ("usuario", "tipo", "origem", "status", "ignorada", "dividida", "conta__tipo")

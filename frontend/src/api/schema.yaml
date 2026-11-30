@@ -531,9 +531,7 @@ paths:
   /api/v1/contas/:
     get:
       operationId: contas_list
-      description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      description: Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas).
       parameters:
       - in: query
         name: ativa
@@ -580,9 +578,7 @@ paths:
           description: ''
     post:
       operationId: contas_create
-      description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      description: Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas).
       tags:
       - contas
       requestBody:
@@ -603,9 +599,7 @@ paths:
   /api/v1/contas/{id}/:
     get:
       operationId: contas_retrieve
-      description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      description: Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas).
       parameters:
       - in: path
         name: id
@@ -627,9 +621,7 @@ paths:
           description: ''
     put:
       operationId: contas_update
-      description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      description: Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas).
       parameters:
       - in: path
         name: id
@@ -657,9 +649,7 @@ paths:
           description: ''
     patch:
       operationId: contas_partial_update
-      description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      description: Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas).
       parameters:
       - in: path
         name: id
@@ -686,9 +676,7 @@ paths:
           description: ''
     delete:
       operationId: contas_destroy
-      description: |-
-        Queryset sempre do `request.user` e `usuario` gravado no servidor.
-        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      description: Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas).
       parameters:
       - in: path
         name: id
@@ -702,6 +690,33 @@ paths:
       security:
       - jwtAuth: []
       responses:
+        '204':
+          description: No response body
+  /api/v1/contas/{id}/fatura/:
+    get:
+      operationId: contas_fatura_retrieve
+      description: |-
+        A próxima fatura do cartão (a que vence de hoje em diante), para o "Pagar fatura".
+        204 se a conta não é cartão.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este conta financeira.
+        required: true
+      tags:
+      - contas
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fatura'
+          description: ''
         '204':
           description: No response body
   /api/v1/dashboard/evolucao/:
@@ -733,12 +748,37 @@ paths:
                 items:
                   $ref: '#/components/schemas/EvolucaoMes'
           description: ''
+  /api/v1/dashboard/fim-do-mes/:
+    get:
+      operationId: dashboard_fim_do_mes_retrieve
+      description: |-
+        O que entrou no cálculo do fim do mês: o detalhamento, as transações agendadas, as
+        ocorrências previstas (com as atrasadas de meses anteriores, no mês atual) e as faturas
+        que vencem no mês.
+      parameters:
+      - in: query
+        name: mes
+        schema:
+          type: string
+        description: 'AAAA-MM (padrão: mês atual)'
+      tags:
+      - dashboard
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FimDoMes'
+          description: ''
   /api/v1/dashboard/resumo/:
     get:
       operationId: dashboard_resumo_retrieve
       description: |-
-        Resumo do mês. Valores em centavos. `saldo_previsto_fim_mes` é nulo para meses
-        passados; `proximas_contas` é sempre relativo a hoje (próximos 7 dias).
+        Resumo do mês. Valores em centavos. `fim_do_mes` traz quanto vai sobrar (projetado no
+        mês atual ou futuro; real nos meses passados) e `proximos_meses` a projeção dos 3
+        seguintes. `proximas_contas` é sempre relativo a hoje (próximos 7 dias).
       parameters:
       - in: query
         name: mes
@@ -824,6 +864,7 @@ paths:
         schema:
           type: string
           enum:
+          - agendada
           - atrasada
           - paga
           - prevista
@@ -831,6 +872,7 @@ paths:
           * `prevista` - Prevista
           * `paga` - Paga
           * `atrasada` - Atrasada
+          * `agendada` - Agendada
       - in: query
         name: tipo
         schema:
@@ -1728,8 +1770,63 @@ paths:
               schema:
                 $ref: '#/components/schemas/Transacao'
           description: ''
+  /api/v1/transferencias/:
+    post:
+      operationId: transferencias_create
+      description: |-
+        Transferência entre contas próprias. Para pagar a fatura, o destino é o cartão.
+        Cria a saída na origem e a entrada no destino, ligadas e ignoradas (não contam como
+        despesa nem receita). Com data futura, as duas ficam agendadas.
+      tags:
+      - transacoes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferenciaRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferenciaCriada'
+          description: ''
 components:
   schemas:
+    Agendada:
+      type: object
+      properties:
+        transacao:
+          type: string
+          format: uuid
+        data:
+          type: string
+          format: date
+        descricao:
+          type: string
+        valor_centavos:
+          type: integer
+        tipo:
+          type: string
+        conta:
+          type: string
+          format: uuid
+        ignorada:
+          type: boolean
+        transferencia:
+          type: boolean
+      required:
+      - conta
+      - data
+      - descricao
+      - ignorada
+      - tipo
+      - transacao
+      - transferencia
+      - valor_centavos
     Alerta:
       type: object
       properties:
@@ -2033,7 +2130,8 @@ components:
         saldo_centavos:
           type: integer
           readOnly: true
-          title: Saldo (centavos)
+          title: Saldo do banco (centavos)
+          description: 'Só contas da Pluggy: o saldo de hoje informado pelo banco.'
         limite_centavos:
           type: integer
           readOnly: true
@@ -2051,6 +2149,10 @@ components:
       - tipo
     ContaFinanceira:
       type: object
+      description: |-
+        `saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
+        Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
+        numa conta da Pluggy, o saldo vem do banco e não pode ser alterado.
       properties:
         id:
           type: string
@@ -2075,10 +2177,7 @@ components:
           maxLength: 80
         saldo_centavos:
           type: integer
-          maximum: 9223372036854775807
-          minimum: -9223372036854775808
-          format: int64
-          title: Saldo (centavos)
+          description: Saldo de hoje, sem as transações agendadas.
         limite_centavos:
           type: integer
           maximum: 9223372036854775807
@@ -2086,6 +2185,18 @@ components:
           format: int64
           nullable: true
           title: Limite (centavos)
+        dia_fechamento:
+          type: integer
+          maximum: 31
+          minimum: 1
+          nullable: true
+          title: Dia de fechamento da fatura
+        dia_vencimento:
+          type: integer
+          maximum: 31
+          minimum: 1
+          nullable: true
+          title: Dia de vencimento da fatura
         ativa:
           type: boolean
         manual:
@@ -2111,6 +2222,10 @@ components:
       - pluggy_account_id
     ContaFinanceiraRequest:
       type: object
+      description: |-
+        `saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
+        Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
+        numa conta da Pluggy, o saldo vem do banco e não pode ser alterado.
       properties:
         nome:
           type: string
@@ -2124,10 +2239,7 @@ components:
           maxLength: 80
         saldo_centavos:
           type: integer
-          maximum: 9223372036854775807
-          minimum: -9223372036854775808
-          format: int64
-          title: Saldo (centavos)
+          description: Saldo de hoje, sem as transações agendadas.
         limite_centavos:
           type: integer
           maximum: 9223372036854775807
@@ -2135,10 +2247,85 @@ components:
           format: int64
           nullable: true
           title: Limite (centavos)
+        dia_fechamento:
+          type: integer
+          maximum: 31
+          minimum: 1
+          nullable: true
+          title: Dia de fechamento da fatura
+        dia_vencimento:
+          type: integer
+          maximum: 31
+          minimum: 1
+          nullable: true
+          title: Dia de vencimento da fatura
         ativa:
           type: boolean
       required:
       - nome
+    DetalhamentoFimDoMes:
+      type: object
+      description: |-
+        saldo_inicio + receitas - contas_e_gastos - faturas + atrasadas_receitas -
+        atrasadas_contas + outros = saldo_fim. Só contas que não são cartão (o cartão sai da
+        conta quando a fatura vence).
+      properties:
+        mes:
+          type: string
+          format: date
+        tipo:
+          allOf:
+          - $ref: '#/components/schemas/TipoProjecaoEnum'
+          description: |-
+            real: mês passado (saldo de verdade no último dia); projetado: mês atual ou futuro.
+
+            * `real` - Real
+            * `projetado` - Projetado
+        saldo_inicio:
+          type: integer
+          description: Fim do mês anterior (real ou projetado).
+        receitas:
+          type: integer
+          description: 'Entradas do mês: recebidas, agendadas e previstas (recorrências).'
+        contas_e_gastos:
+          type: integer
+          description: 'Saídas do mês fora do cartão: pagas, agendadas e contas previstas.'
+        faturas:
+          type: integer
+          description: 'Faturas de cartão: pagas no mês (transferências) e as que
+            ainda vencem.'
+        atrasadas_receitas:
+          type: integer
+          description: Receitas de meses anteriores ainda não recebidas (só no mês
+            atual).
+        atrasadas_contas:
+          type: integer
+          description: Contas de meses anteriores ainda não pagas (só no mês atual).
+        outros:
+          type: integer
+          description: Ignoradas e transferências entre contas que não são cartão
+            (com sinal).
+        saldo_fim:
+          type: integer
+        a_pagar:
+          type: integer
+          description: O que ainda vai sair até o fim do mês (agendadas, contas e
+            faturas). Zero = tudo pago.
+        a_receber:
+          type: integer
+      required:
+      - a_pagar
+      - a_receber
+      - atrasadas_contas
+      - atrasadas_receitas
+      - contas_e_gastos
+      - faturas
+      - mes
+      - outros
+      - receitas
+      - saldo_fim
+      - saldo_inicio
+      - tipo
     DividirRequest:
       type: object
       properties:
@@ -2165,6 +2352,85 @@ components:
       - mes
       - receitas
       - resultado
+    Fatura:
+      type: object
+      description: |-
+        Fatura do cartão (projetada). Sem os dias de fechamento e vencimento, o app considera
+        o mês civil (fecha e vence no último dia do mês).
+      properties:
+        conta:
+          type: string
+          format: uuid
+        fechamento:
+          type: string
+          format: date
+        vencimento:
+          type: string
+          format: date
+        valor_centavos:
+          type: integer
+        fechada:
+          type: boolean
+          description: Já fechou (o valor não muda mais com compras).
+        dias_configurados:
+          type: boolean
+      required:
+      - conta
+      - dias_configurados
+      - fechada
+      - fechamento
+      - valor_centavos
+      - vencimento
+    FaturaPrevista:
+      type: object
+      properties:
+        conta:
+          type: string
+          format: uuid
+        nome:
+          type: string
+        fechamento:
+          type: string
+          format: date
+        vencimento:
+          type: string
+          format: date
+        valor_centavos:
+          type: integer
+        fechada:
+          type: boolean
+        dias_configurados:
+          type: boolean
+      required:
+      - conta
+      - dias_configurados
+      - fechada
+      - fechamento
+      - nome
+      - valor_centavos
+      - vencimento
+    FimDoMes:
+      type: object
+      properties:
+        detalhamento:
+          $ref: '#/components/schemas/DetalhamentoFimDoMes'
+        agendadas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Agendada'
+        ocorrencias:
+          type: array
+          items:
+            $ref: '#/components/schemas/OcorrenciaPrevista'
+        faturas:
+          type: array
+          items:
+            $ref: '#/components/schemas/FaturaPrevista'
+      required:
+      - agendadas
+      - detalhamento
+      - faturas
+      - ocorrencias
     GastoCategoria:
       type: object
       properties:
@@ -2451,6 +2717,34 @@ components:
       - status
       - tipo
       - transacao
+      - valor_centavos
+      - vencimento
+    OcorrenciaPrevista:
+      type: object
+      properties:
+        ocorrencia:
+          type: string
+          format: uuid
+        nome:
+          type: string
+        tipo:
+          type: string
+        mes_referencia:
+          type: string
+          format: date
+        vencimento:
+          type: string
+          format: date
+        valor_centavos:
+          type: integer
+        atrasada_de_mes_anterior:
+          type: boolean
+      required:
+      - atrasada_de_mes_anterior
+      - mes_referencia
+      - nome
+      - ocorrencia
+      - tipo
       - valor_centavos
       - vencimento
     OperadorEnum:
@@ -2817,6 +3111,10 @@ components:
           type: boolean
     PatchedContaFinanceiraRequest:
       type: object
+      description: |-
+        `saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
+        Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
+        numa conta da Pluggy, o saldo vem do banco e não pode ser alterado.
       properties:
         nome:
           type: string
@@ -2830,10 +3128,7 @@ components:
           maxLength: 80
         saldo_centavos:
           type: integer
-          maximum: 9223372036854775807
-          minimum: -9223372036854775808
-          format: int64
-          title: Saldo (centavos)
+          description: Saldo de hoje, sem as transações agendadas.
         limite_centavos:
           type: integer
           maximum: 9223372036854775807
@@ -2841,6 +3136,18 @@ components:
           format: int64
           nullable: true
           title: Limite (centavos)
+        dia_fechamento:
+          type: integer
+          maximum: 31
+          minimum: 1
+          nullable: true
+          title: Dia de fechamento da fatura
+        dia_vencimento:
+          type: integer
+          maximum: 31
+          minimum: 1
+          nullable: true
+          title: Dia de vencimento da fatura
         ativa:
           type: boolean
     PatchedMapeamentoCategoriaRequest:
@@ -2981,6 +3288,20 @@ components:
         observacao:
           type: string
           title: Observação
+    ProjecaoMes:
+      type: object
+      properties:
+        mes:
+          type: string
+          format: date
+        saldo_fim:
+          type: integer
+        tipo:
+          $ref: '#/components/schemas/TipoProjecaoEnum'
+      required:
+      - mes
+      - saldo_fim
+      - tipo
     ProximaConta:
       type: object
       properties:
@@ -3262,7 +3583,14 @@ components:
           type: integer
         saldo_previsto_fim_mes:
           type: integer
-          nullable: true
+          description: 'Igual a fim_do_mes.saldo_fim: projetado (mês atual ou futuro)
+            ou real.'
+        fim_do_mes:
+          $ref: '#/components/schemas/DetalhamentoFimDoMes'
+        proximos_meses:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjecaoMes'
         gastos_por_categoria:
           type: array
           items:
@@ -3300,11 +3628,13 @@ components:
       - contas_a_pagar
       - despesas_mes
       - fatura_cartao
+      - fim_do_mes
       - gastos_por_categoria
       - maiores_gastos
       - mes
       - orcamentos
       - proximas_contas
+      - proximos_meses
       - receitas_a_receber
       - receitas_mes
       - saldo_atual
@@ -3372,11 +3702,13 @@ components:
       - prevista
       - paga
       - atrasada
+      - agendada
       type: string
       description: |-
         * `prevista` - Prevista
         * `paga` - Paga
         * `atrasada` - Atrasada
+        * `agendada` - Agendada
     StatusTransacaoEnum:
       enum:
       - postada
@@ -3424,6 +3756,14 @@ components:
         * `cartao_credito` - Cartão de crédito
         * `carteira` - Carteira
         * `outro` - Outro
+    TipoProjecaoEnum:
+      enum:
+      - real
+      - projetado
+      type: string
+      description: |-
+        * `real` - Real
+        * `projetado` - Projetado
     TipoRecorrenciaEnum:
       enum:
       - conta
@@ -3583,7 +3923,25 @@ components:
           - $ref: '#/components/schemas/SugestaoRegra'
           nullable: true
           readOnly: true
+        agendada:
+          type: boolean
+          readOnly: true
+          description: 'Data futura: entra na previsão, mas só mexe no saldo quando
+            a data chegar.'
+        transferencia:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+          title: Transferência
+        transferencia_conta:
+          type: string
+          format: uuid
+          nullable: true
+          readOnly: true
+          description: Numa transferência, a conta da outra perna.
       required:
+      - agendada
       - atualizado_em
       - categoria_definida_manualmente
       - conta
@@ -3603,6 +3961,8 @@ components:
       - sugestao_regra
       - tipo
       - transacao_pai
+      - transferencia
+      - transferencia_conta
       - valor_centavos
     TransacaoRequest:
       type: object
@@ -3653,6 +4013,43 @@ components:
       - data
       - descricao
       - tipo
+      - valor_centavos
+    TransferenciaCriada:
+      type: object
+      properties:
+        saida:
+          $ref: '#/components/schemas/Transacao'
+        entrada:
+          $ref: '#/components/schemas/Transacao'
+      required:
+      - entrada
+      - saida
+    TransferenciaRequest:
+      type: object
+      description: Transferência entre contas próprias. Para pagar a fatura, o destino
+        é o cartão.
+      properties:
+        origem:
+          type: string
+          format: uuid
+        destino:
+          type: string
+          format: uuid
+        valor_centavos:
+          type: integer
+          minimum: 1
+        data:
+          type: string
+          format: date
+        descricao:
+          type: string
+          maxLength: 255
+        observacao:
+          type: string
+      required:
+      - data
+      - destino
+      - origem
       - valor_centavos
     Usuario:
       type: object

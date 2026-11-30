@@ -267,16 +267,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
-         */
+        /** @description Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas). */
         get: operations["contas_list"];
         put?: never;
-        /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
-         */
+        /** @description Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas). */
         post: operations["contas_create"];
         delete?: never;
         options?: never;
@@ -291,29 +285,37 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
-         */
+        /** @description Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas). */
         get: operations["contas_retrieve"];
-        /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
-         */
+        /** @description Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas). */
         put: operations["contas_update"];
         post?: never;
-        /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
-         */
+        /** @description Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas). */
         delete: operations["contas_destroy"];
         options?: never;
         head?: never;
-        /**
-         * @description Queryset sempre do `request.user` e `usuario` gravado no servidor.
-         *     Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
-         */
+        /** @description Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas). */
         patch: operations["contas_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/contas/{id}/fatura/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description A próxima fatura do cartão (a que vence de hoje em diante), para o "Pagar fatura".
+         *     204 se a conta não é cartão.
+         */
+        get: operations["contas_fatura_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/dashboard/evolucao/": {
@@ -333,6 +335,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard/fim-do-mes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description O que entrou no cálculo do fim do mês: o detalhamento, as transações agendadas, as
+         *     ocorrências previstas (com as atrasadas de meses anteriores, no mês atual) e as faturas
+         *     que vencem no mês.
+         */
+        get: operations["dashboard_fim_do_mes_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboard/resumo/": {
         parameters: {
             query?: never;
@@ -341,8 +364,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Resumo do mês. Valores em centavos. `saldo_previsto_fim_mes` é nulo para meses
-         *     passados; `proximas_contas` é sempre relativo a hoje (próximos 7 dias).
+         * @description Resumo do mês. Valores em centavos. `fim_do_mes` traz quanto vai sobrar (projetado no
+         *     mês atual ou futuro; real nos meses passados) e `proximos_meses` a projeção dos 3
+         *     seguintes. `proximas_contas` é sempre relativo a hoje (próximos 7 dias).
          */
         get: operations["dashboard_resumo_retrieve"];
         put?: never;
@@ -710,10 +734,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/transferencias/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Transferência entre contas próprias. Para pagar a fatura, o destino é o cartão.
+         *     Cria a saída na origem e a entrada no destino, ligadas e ignoradas (não contam como
+         *     despesa nem receita). Com data futura, as duas ficam agendadas.
+         */
+        post: operations["transferencias_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Agendada: {
+            /** Format: uuid */
+            transacao: string;
+            /** Format: date */
+            data: string;
+            descricao: string;
+            valor_centavos: number;
+            tipo: string;
+            /** Format: uuid */
+            conta: string;
+            ignorada: boolean;
+            transferencia: boolean;
+        };
         Alerta: {
             tipo: string;
             mensagem: string;
@@ -836,12 +894,20 @@ export interface components {
             readonly id: string;
             readonly nome: string;
             readonly tipo: components["schemas"]["TipoContaEnum"];
-            /** Saldo (centavos) */
+            /**
+             * Saldo do banco (centavos)
+             * @description Só contas da Pluggy: o saldo de hoje informado pelo banco.
+             */
             readonly saldo_centavos: number;
             /** Limite (centavos) */
             readonly limite_centavos: number | null;
             readonly ativa: boolean;
         };
+        /**
+         * @description `saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
+         *     Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
+         *     numa conta da Pluggy, o saldo vem do banco e não pode ser alterado.
+         */
         ContaFinanceira: {
             /** Format: uuid */
             readonly id: string;
@@ -853,16 +919,17 @@ export interface components {
             tipo?: components["schemas"]["TipoContaEnum"];
             /** Instituição */
             instituicao?: string;
-            /**
-             * Saldo (centavos)
-             * Format: int64
-             */
+            /** @description Saldo de hoje, sem as transações agendadas. */
             saldo_centavos?: number;
             /**
              * Limite (centavos)
              * Format: int64
              */
             limite_centavos?: number | null;
+            /** Dia de fechamento da fatura */
+            dia_fechamento?: number | null;
+            /** Dia de vencimento da fatura */
+            dia_vencimento?: number | null;
             ativa?: boolean;
             readonly manual: boolean;
             /**
@@ -873,22 +940,62 @@ export interface components {
             /** Conta Pluggy */
             readonly pluggy_account_id: string;
         };
+        /**
+         * @description `saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
+         *     Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
+         *     numa conta da Pluggy, o saldo vem do banco e não pode ser alterado.
+         */
         ContaFinanceiraRequest: {
             nome: string;
             tipo?: components["schemas"]["TipoContaEnum"];
             /** Instituição */
             instituicao?: string;
-            /**
-             * Saldo (centavos)
-             * Format: int64
-             */
+            /** @description Saldo de hoje, sem as transações agendadas. */
             saldo_centavos?: number;
             /**
              * Limite (centavos)
              * Format: int64
              */
             limite_centavos?: number | null;
+            /** Dia de fechamento da fatura */
+            dia_fechamento?: number | null;
+            /** Dia de vencimento da fatura */
+            dia_vencimento?: number | null;
             ativa?: boolean;
+        };
+        /**
+         * @description saldo_inicio + receitas - contas_e_gastos - faturas + atrasadas_receitas -
+         *     atrasadas_contas + outros = saldo_fim. Só contas que não são cartão (o cartão sai da
+         *     conta quando a fatura vence).
+         */
+        DetalhamentoFimDoMes: {
+            /** Format: date */
+            mes: string;
+            /**
+             * @description real: mês passado (saldo de verdade no último dia); projetado: mês atual ou futuro.
+             *
+             *     * `real` - Real
+             *     * `projetado` - Projetado
+             */
+            tipo: components["schemas"]["TipoProjecaoEnum"];
+            /** @description Fim do mês anterior (real ou projetado). */
+            saldo_inicio: number;
+            /** @description Entradas do mês: recebidas, agendadas e previstas (recorrências). */
+            receitas: number;
+            /** @description Saídas do mês fora do cartão: pagas, agendadas e contas previstas. */
+            contas_e_gastos: number;
+            /** @description Faturas de cartão: pagas no mês (transferências) e as que ainda vencem. */
+            faturas: number;
+            /** @description Receitas de meses anteriores ainda não recebidas (só no mês atual). */
+            atrasadas_receitas: number;
+            /** @description Contas de meses anteriores ainda não pagas (só no mês atual). */
+            atrasadas_contas: number;
+            /** @description Ignoradas e transferências entre contas que não são cartão (com sinal). */
+            outros: number;
+            saldo_fim: number;
+            /** @description O que ainda vai sair até o fim do mês (agendadas, contas e faturas). Zero = tudo pago. */
+            a_pagar: number;
+            a_receber: number;
         };
         DividirRequest: {
             itens: components["schemas"]["ItemDivisaoRequest"][];
@@ -899,6 +1006,40 @@ export interface components {
             receitas: number;
             despesas: number;
             resultado: number;
+        };
+        /**
+         * @description Fatura do cartão (projetada). Sem os dias de fechamento e vencimento, o app considera
+         *     o mês civil (fecha e vence no último dia do mês).
+         */
+        Fatura: {
+            /** Format: uuid */
+            conta: string;
+            /** Format: date */
+            fechamento: string;
+            /** Format: date */
+            vencimento: string;
+            valor_centavos: number;
+            /** @description Já fechou (o valor não muda mais com compras). */
+            fechada: boolean;
+            dias_configurados: boolean;
+        };
+        FaturaPrevista: {
+            /** Format: uuid */
+            conta: string;
+            nome: string;
+            /** Format: date */
+            fechamento: string;
+            /** Format: date */
+            vencimento: string;
+            valor_centavos: number;
+            fechada: boolean;
+            dias_configurados: boolean;
+        };
+        FimDoMes: {
+            detalhamento: components["schemas"]["DetalhamentoFimDoMes"];
+            agendadas: components["schemas"]["Agendada"][];
+            ocorrencias: components["schemas"]["OcorrenciaPrevista"][];
+            faturas: components["schemas"]["FaturaPrevista"][];
         };
         GastoCategoria: {
             /** Format: uuid */
@@ -1028,6 +1169,18 @@ export interface components {
              * @description Desligado quando o usuário desmarca, para não vincular de novo sozinho.
              */
             readonly casamento_automatico: boolean;
+        };
+        OcorrenciaPrevista: {
+            /** Format: uuid */
+            ocorrencia: string;
+            nome: string;
+            tipo: string;
+            /** Format: date */
+            mes_referencia: string;
+            /** Format: date */
+            vencimento: string;
+            valor_centavos: number;
+            atrasada_de_mes_anterior: boolean;
         };
         /**
          * @description * `contem` - Contém
@@ -1245,21 +1398,27 @@ export interface components {
             tipo?: components["schemas"]["TipoCategoriaEnum"];
             ativa?: boolean;
         };
+        /**
+         * @description `saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
+         *     Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
+         *     numa conta da Pluggy, o saldo vem do banco e não pode ser alterado.
+         */
         PatchedContaFinanceiraRequest: {
             nome?: string;
             tipo?: components["schemas"]["TipoContaEnum"];
             /** Instituição */
             instituicao?: string;
-            /**
-             * Saldo (centavos)
-             * Format: int64
-             */
+            /** @description Saldo de hoje, sem as transações agendadas. */
             saldo_centavos?: number;
             /**
              * Limite (centavos)
              * Format: int64
              */
             limite_centavos?: number | null;
+            /** Dia de fechamento da fatura */
+            dia_fechamento?: number | null;
+            /** Dia de vencimento da fatura */
+            dia_vencimento?: number | null;
             ativa?: boolean;
         };
         PatchedMapeamentoCategoriaRequest: {
@@ -1343,6 +1502,12 @@ export interface components {
             ignorada?: boolean;
             /** Observação */
             observacao?: string;
+        };
+        ProjecaoMes: {
+            /** Format: date */
+            mes: string;
+            saldo_fim: number;
+            tipo: components["schemas"]["TipoProjecaoEnum"];
         };
         ProximaConta: {
             /** Format: uuid */
@@ -1477,7 +1642,10 @@ export interface components {
             contas_a_pagar: number;
             receitas_a_receber: number;
             fatura_cartao: number;
-            saldo_previsto_fim_mes: number | null;
+            /** @description Igual a fim_do_mes.saldo_fim: projetado (mês atual ou futuro) ou real. */
+            saldo_previsto_fim_mes: number;
+            fim_do_mes: components["schemas"]["DetalhamentoFimDoMes"];
+            proximos_meses: components["schemas"]["ProjecaoMes"][];
             gastos_por_categoria: components["schemas"]["GastoCategoria"][];
             proximas_contas: components["schemas"]["ProximaConta"][];
             orcamentos: components["schemas"]["OrcamentoResumo"][];
@@ -1514,9 +1682,10 @@ export interface components {
          * @description * `prevista` - Prevista
          *     * `paga` - Paga
          *     * `atrasada` - Atrasada
+         *     * `agendada` - Agendada
          * @enum {string}
          */
-        StatusOcorrenciaEnum: "prevista" | "paga" | "atrasada";
+        StatusOcorrenciaEnum: "prevista" | "paga" | "atrasada" | "agendada";
         /**
          * @description * `postada` - Postada
          *     * `pendente` - Pendente
@@ -1545,6 +1714,12 @@ export interface components {
          * @enum {string}
          */
         TipoContaEnum: "corrente" | "poupanca" | "cartao_credito" | "carteira" | "outro";
+        /**
+         * @description * `real` - Real
+         *     * `projetado` - Projetado
+         * @enum {string}
+         */
+        TipoProjecaoEnum: "real" | "projetado";
         /**
          * @description * `conta` - Conta a pagar
          *     * `receita` - Receita
@@ -1624,6 +1799,18 @@ export interface components {
             readonly dividida: boolean;
             readonly partes: components["schemas"]["Parte"][];
             readonly sugestao_regra: components["schemas"]["SugestaoRegra"] | null;
+            /** @description Data futura: entra na previsão, mas só mexe no saldo quando a data chegar. */
+            readonly agendada: boolean;
+            /**
+             * Transferência
+             * Format: uuid
+             */
+            readonly transferencia: string | null;
+            /**
+             * Format: uuid
+             * @description Numa transferência, a conta da outra perna.
+             */
+            readonly transferencia_conta: string | null;
         };
         TransacaoRequest: {
             /** Format: uuid */
@@ -1646,6 +1833,22 @@ export interface components {
             /** @description Fica fora de receitas e despesas (ex.: transferência entre contas próprias, pagamento da fatura do cartão). */
             ignorada?: boolean;
             /** Observação */
+            observacao?: string;
+        };
+        TransferenciaCriada: {
+            saida: components["schemas"]["Transacao"];
+            entrada: components["schemas"]["Transacao"];
+        };
+        /** @description Transferência entre contas próprias. Para pagar a fatura, o destino é o cartão. */
+        TransferenciaRequest: {
+            /** Format: uuid */
+            origem: string;
+            /** Format: uuid */
+            destino: string;
+            valor_centavos: number;
+            /** Format: date */
+            data: string;
+            descricao?: string;
             observacao?: string;
         };
         Usuario: {
@@ -2306,6 +2509,35 @@ export interface operations {
             };
         };
     };
+    contas_fatura_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Um string UUID que identifica este conta financeira. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fatura"];
+                };
+            };
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     dashboard_evolucao_list: {
         parameters: {
             query?: {
@@ -2326,6 +2558,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EvolucaoMes"][];
+                };
+            };
+        };
+    };
+    dashboard_fim_do_mes_retrieve: {
+        parameters: {
+            query?: {
+                /** @description AAAA-MM (padrão: mês atual) */
+                mes?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FimDoMes"];
                 };
             };
         };
@@ -2408,8 +2662,9 @@ export interface operations {
                  * @description * `prevista` - Prevista
                  *     * `paga` - Paga
                  *     * `atrasada` - Atrasada
+                 *     * `agendada` - Agendada
                  */
-                status?: "atrasada" | "paga" | "prevista";
+                status?: "agendada" | "atrasada" | "paga" | "prevista";
                 /**
                  * @description * `conta` - Conta a pagar
                  *     * `receita` - Receita
@@ -3172,6 +3427,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Transacao"];
+                };
+            };
+        };
+    };
+    transferencias_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferenciaRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferenciaCriada"];
                 };
             };
         };

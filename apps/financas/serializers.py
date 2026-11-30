@@ -1,3 +1,4 @@
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -12,6 +13,7 @@ from .models import (
     RegraCategoria,
     Transacao,
 )
+from .services import saldos
 from .services import transacoes as servico
 from .services.regras import sugerir_regra
 
@@ -42,7 +44,14 @@ class CategoriaSerializer(serializers.ModelSerializer):
 
 
 class ContaFinanceiraSerializer(serializers.ModelSerializer):
+    """`saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
+    Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
+    numa conta da Pluggy, o saldo vem do banco e não pode ser alterado."""
+
     manual = serializers.BooleanField(read_only=True)
+    saldo_centavos = serializers.IntegerField(
+        required=False, help_text="Saldo de hoje, sem as transações agendadas."
+    )
 
     class Meta:
         model = ContaFinanceira
@@ -53,6 +62,8 @@ class ContaFinanceiraSerializer(serializers.ModelSerializer):
             "instituicao",
             "saldo_centavos",
             "limite_centavos",
+            "dia_fechamento",
+            "dia_vencimento",
             "ativa",
             "manual",
             "conexao_pluggy",
@@ -60,11 +71,56 @@ class ContaFinanceiraSerializer(serializers.ModelSerializer):
         )
         # Os campos da Pluggy só são preenchidos pela integração (app `bancos`).
         read_only_fields = (*CAMPOS_BASE, "conexao_pluggy", "pluggy_account_id")
+        extra_kwargs = {
+            "dia_fechamento": {"min_value": 1, "max_value": 31},
+            "dia_vencimento": {"min_value": 1, "max_value": 31},
+        }
+
+    def to_representation(self, instance):
+        dados = super().to_representation(instance)
+        saldo = getattr(instance, "saldo_hoje", None)
+        if saldo is None:
+            saldo = saldos.saldo_hoje(instance, timezone.localdate())
+        dados["saldo_centavos"] = saldo
+        return dados
 
     def validate_saldo_centavos(self, valor):
-        if self.instance and not self.instance.manual and valor != self.instance.saldo_centavos:
+        atual = self.instance
+        if atual and not atual.manual and valor != atual.saldo_centavos:
             raise serializers.ValidationError("O saldo de uma conta conectada vem do banco.")
         return valor
+
+    def validate(self, attrs):
+        modelo = {k: v for k, v in attrs.items() if k != "saldo_centavos"}
+        if "tipo" in attrs and attrs["tipo"] != ContaFinanceira.Tipo.CARTAO_CREDITO:
+            # Deixou de ser cartão: os dias da fatura não fazem mais sentido.
+            modelo.setdefault("dia_fechamento", None)
+            modelo.setdefault("dia_vencimento", None)
+            attrs.setdefault("dia_fechamento", None)
+            attrs.setdefault("dia_vencimento", None)
+        validar_com_clean(self, modelo, ContaFinanceira)
+        return attrs
+
+    def _aplicar_saldo(self, instancia, attrs):
+        if "saldo_centavos" not in attrs:
+            return
+        saldo = attrs.pop("saldo_centavos")
+        if instancia.manual:
+            saldos.definir_saldo_hoje(instancia, saldo, timezone.localdate())
+
+    def create(self, validated_data):
+        saldo = validated_data.pop("saldo_centavos", 0)
+        instancia = ContaFinanceira(**validated_data)
+        instancia.saldo_inicial_centavos = saldo  # conta nova: ainda sem transações
+        instancia.save()
+        return instancia
+
+    def update(self, instance, validated_data):
+        self._aplicar_saldo(instance, validated_data)
+        instance = super().update(instance, validated_data)
+        # O saldo anotado na consulta é de antes da mudança: recalcula na resposta.
+        instance.__dict__.pop("saldo_hoje", None)
+        return instance
 
     def validate_limite_centavos(self, valor):
         if valor is not None and valor < 0:
@@ -116,6 +172,8 @@ class ParteSerializer(serializers.ModelSerializer):
 CAMPOS_EDITAVEIS_NA_PARTE = {"categoria", "descricao", "observacao"}
 # Numa transação dividida, estes campos ficam travados até desfazer a divisão.
 CAMPOS_TRAVADOS_NA_DIVIDIDA = {"conta", "data", "valor_centavos", "tipo", "categoria"}
+# Numa perna de transferência, estes campos são fixos (valor e data valem para as duas).
+CAMPOS_TRAVADOS_NA_TRANSFERENCIA = {"tipo", "categoria", "ignorada"}
 
 
 class TransacaoSerializer(serializers.ModelSerializer):
@@ -124,6 +182,12 @@ class TransacaoSerializer(serializers.ModelSerializer):
     estorno = serializers.BooleanField(read_only=True)
     partes = ParteSerializer(many=True, read_only=True)
     sugestao_regra = serializers.SerializerMethodField()
+    agendada = serializers.SerializerMethodField(
+        help_text="Data futura: entra na previsão, mas só mexe no saldo quando a data chegar."
+    )
+    transferencia_conta = serializers.SerializerMethodField(
+        help_text="Numa transferência, a conta da outra perna."
+    )
 
     class Meta:
         model = Transacao
@@ -151,8 +215,12 @@ class TransacaoSerializer(serializers.ModelSerializer):
             "dividida",
             "partes",
             "sugestao_regra",
+            "agendada",
+            "transferencia",
+            "transferencia_conta",
         )
         read_only_fields = (
+            "transferencia",
             *CAMPOS_BASE,
             "descricao_original",
             "categoria_definida_manualmente",
@@ -170,6 +238,24 @@ class TransacaoSerializer(serializers.ModelSerializer):
         """Só vem preenchida na resposta da edição que trocou a categoria."""
         return getattr(self, "_sugestao", None) if obj is self.instance else None
 
+    def get_agendada(self, obj) -> bool:
+        hoje = self.context.get("hoje") or timezone.localdate()
+        return obj.data > hoje
+
+    @extend_schema_field(serializers.UUIDField(allow_null=True))
+    def get_transferencia_conta(self, obj):
+        if not obj.transferencia:
+            return None
+        if hasattr(obj, "conta_da_outra_perna"):
+            return obj.conta_da_outra_perna
+        outra = (
+            Transacao.objects.filter(usuario_id=obj.usuario_id, transferencia=obj.transferencia)
+            .exclude(pk=obj.pk)
+            .values_list("conta_id", flat=True)
+            .first()
+        )
+        return outra
+
     def validate_valor_centavos(self, valor):
         if valor <= 0:
             raise serializers.ValidationError("O valor deve ser positivo (o sentido vai em tipo).")
@@ -181,6 +267,17 @@ class TransacaoSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "Numa parte de divisão só dá para mudar categoria, descrição e observação."
             )
+        if atual and atual.transferencia:
+            travados = {
+                c
+                for c in CAMPOS_TRAVADOS_NA_TRANSFERENCIA & set(attrs)
+                if attrs[c] != getattr(atual, c)
+            }
+            if travados:
+                raise serializers.ValidationError(
+                    "Numa transferência entre contas só dá para mudar valor, data, conta, "
+                    "descrição e observação."
+                )
         if atual and atual.dividida:
             travados = {
                 c for c in CAMPOS_TRAVADOS_NA_DIVIDIDA & set(attrs) if attrs[c] != getattr(atual, c)
@@ -354,3 +451,42 @@ class OrcamentoSerializer(serializers.ModelSerializer):
                 {"categoria": "Já existe orçamento para esta categoria neste mês."}
             )
         return attrs
+
+
+class TransferenciaSerializer(serializers.Serializer):
+    """Transferência entre contas próprias. Para pagar a fatura, o destino é o cartão."""
+
+    origem = CampoDoUsuario(ContaFinanceira)
+    destino = CampoDoUsuario(ContaFinanceira)
+    valor_centavos = serializers.IntegerField(min_value=1)
+    data = serializers.DateField()
+    descricao = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    observacao = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        if attrs["origem"].pk == attrs["destino"].pk:
+            raise serializers.ValidationError(
+                {"destino": "A conta de origem e a de destino precisam ser diferentes."}
+            )
+        if attrs["origem"].cartao:
+            raise serializers.ValidationError(
+                {"origem": "A origem não pode ser um cartão de crédito."}
+            )
+        return attrs
+
+
+class TransferenciaCriadaSerializer(serializers.Serializer):
+    saida = TransacaoSerializer()
+    entrada = TransacaoSerializer()
+
+
+class FaturaSerializer(serializers.Serializer):
+    """Fatura do cartão (projetada). Sem os dias de fechamento e vencimento, o app considera
+    o mês civil (fecha e vence no último dia do mês)."""
+
+    conta = serializers.UUIDField()
+    fechamento = serializers.DateField()
+    vencimento = serializers.DateField()
+    valor_centavos = serializers.IntegerField()
+    fechada = serializers.BooleanField(help_text="Já fechou (o valor não muda mais com compras).")
+    dias_configurados = serializers.BooleanField()

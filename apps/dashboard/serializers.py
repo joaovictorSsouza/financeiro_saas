@@ -2,6 +2,8 @@
 
 from rest_framework import serializers
 
+from .projecao import TIPOS_DE_MES
+
 
 class ComparacaoSerializer(serializers.Serializer):
     anterior = serializers.IntegerField()
@@ -65,6 +67,88 @@ class ConexaoBancariaSerializer(serializers.Serializer):
     consentimento_expira_em = serializers.DateTimeField(allow_null=True)
 
 
+class DetalhamentoFimDoMesSerializer(serializers.Serializer):
+    """saldo_inicio + receitas - contas_e_gastos - faturas + atrasadas_receitas -
+    atrasadas_contas + outros = saldo_fim. Só contas que não são cartão (o cartão sai da
+    conta quando a fatura vence)."""
+
+    mes = serializers.DateField()
+    tipo = serializers.ChoiceField(
+        choices=TIPOS_DE_MES,
+        help_text="real: mês passado (saldo de verdade no último dia); projetado: mês atual "
+        "ou futuro.",
+    )
+    saldo_inicio = serializers.IntegerField(help_text="Fim do mês anterior (real ou projetado).")
+    receitas = serializers.IntegerField(
+        help_text="Entradas do mês: recebidas, agendadas e previstas (recorrências)."
+    )
+    contas_e_gastos = serializers.IntegerField(
+        help_text="Saídas do mês fora do cartão: pagas, agendadas e contas previstas."
+    )
+    faturas = serializers.IntegerField(
+        help_text="Faturas de cartão: pagas no mês (transferências) e as que ainda vencem."
+    )
+    atrasadas_receitas = serializers.IntegerField(
+        help_text="Receitas de meses anteriores ainda não recebidas (só no mês atual)."
+    )
+    atrasadas_contas = serializers.IntegerField(
+        help_text="Contas de meses anteriores ainda não pagas (só no mês atual)."
+    )
+    outros = serializers.IntegerField(
+        help_text="Ignoradas e transferências entre contas que não são cartão (com sinal)."
+    )
+    saldo_fim = serializers.IntegerField()
+    a_pagar = serializers.IntegerField(
+        help_text="O que ainda vai sair até o fim do mês (agendadas, contas e faturas). "
+        "Zero = tudo pago."
+    )
+    a_receber = serializers.IntegerField()
+
+
+class ProjecaoMesSerializer(serializers.Serializer):
+    mes = serializers.DateField()
+    saldo_fim = serializers.IntegerField()
+    tipo = serializers.ChoiceField(choices=TIPOS_DE_MES)
+
+
+class AgendadaSerializer(serializers.Serializer):
+    transacao = serializers.UUIDField()
+    data = serializers.DateField()
+    descricao = serializers.CharField()
+    valor_centavos = serializers.IntegerField()
+    tipo = serializers.CharField()
+    conta = serializers.UUIDField()
+    ignorada = serializers.BooleanField()
+    transferencia = serializers.BooleanField()
+
+
+class OcorrenciaPrevistaSerializer(serializers.Serializer):
+    ocorrencia = serializers.UUIDField()
+    nome = serializers.CharField()
+    tipo = serializers.CharField()
+    mes_referencia = serializers.DateField()
+    vencimento = serializers.DateField()
+    valor_centavos = serializers.IntegerField()
+    atrasada_de_mes_anterior = serializers.BooleanField()
+
+
+class FaturaPrevistaSerializer(serializers.Serializer):
+    conta = serializers.UUIDField()
+    nome = serializers.CharField()
+    fechamento = serializers.DateField()
+    vencimento = serializers.DateField()
+    valor_centavos = serializers.IntegerField()
+    fechada = serializers.BooleanField()
+    dias_configurados = serializers.BooleanField()
+
+
+class FimDoMesSerializer(serializers.Serializer):
+    detalhamento = DetalhamentoFimDoMesSerializer()
+    agendadas = AgendadaSerializer(many=True)
+    ocorrencias = OcorrenciaPrevistaSerializer(many=True)
+    faturas = FaturaPrevistaSerializer(many=True)
+
+
 class ResumoSerializer(serializers.Serializer):
     mes = serializers.DateField()
     saldo_atual = serializers.IntegerField()
@@ -74,7 +158,11 @@ class ResumoSerializer(serializers.Serializer):
     contas_a_pagar = serializers.IntegerField()
     receitas_a_receber = serializers.IntegerField()
     fatura_cartao = serializers.IntegerField()
-    saldo_previsto_fim_mes = serializers.IntegerField(allow_null=True)
+    saldo_previsto_fim_mes = serializers.IntegerField(
+        help_text="Igual a fim_do_mes.saldo_fim: projetado (mês atual ou futuro) ou real."
+    )
+    fim_do_mes = DetalhamentoFimDoMesSerializer()
+    proximos_meses = ProjecaoMesSerializer(many=True)
     gastos_por_categoria = GastoCategoriaSerializer(many=True)
     proximas_contas = ProximaContaSerializer(many=True)
     orcamentos = OrcamentoResumoSerializer(many=True)

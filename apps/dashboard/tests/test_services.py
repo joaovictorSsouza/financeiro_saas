@@ -117,9 +117,12 @@ def test_contas_a_pagar_receber_e_saldo_previsto(usuario, cenario):
     r = services.resumo(usuario, NOV, hoje=HOJE)
     assert r["contas_a_pagar"] == 10_000
     assert r["receitas_a_receber"] == 300_000
-    assert r["saldo_previsto_fim_mes"] == 150_000 + 300_000 - 10_000 - 20_000
+    # Cartão sem os dias: a fatura do mês civil vence no fim do mês e leva a dívida toda
+    # (os R$ 300 já em aberto + a compra de R$ 200).
+    assert r["saldo_previsto_fim_mes"] == 150_000 + 300_000 - 10_000 - 50_000
 
-    assert services.resumo(usuario, d(2026, 10, 1), hoje=HOJE)["saldo_previsto_fim_mes"] is None
+    # Mês passado: o saldo real no fim do mês (sem transações em outubro, o mesmo de hoje).
+    assert services.resumo(usuario, d(2026, 10, 1), hoje=HOJE)["saldo_previsto_fim_mes"] == 150_000
 
 
 def test_resumo_gera_ocorrencias_do_mes(usuario, cenario):

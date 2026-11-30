@@ -1,9 +1,12 @@
-from django.db.models import Case, CharField, F, Prefetch, Value, When
+import datetime
+
+from django.db.models import Case, CharField, F, OuterRef, Prefetch, Q, Subquery, Value, When
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers as drf_serializers
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.core.api import Conflito, DoUsuarioSomenteLeituraViewSet, DoUsuarioViewSet
 
@@ -18,10 +21,11 @@ from .models import (
     RegraCategoria,
     Transacao,
 )
-from .services import casamento
+from .services import casamento, saldos
 from .services import transacoes as servico_transacoes
 from .services.ocorrencias import sincronizar_recorrencia
 from .services.regras import aplicar_regras_em_lote
+from .services.transferencias import TransferenciaInvalida, criar_transferencia
 
 
 class CategoriaViewSet(DoUsuarioViewSet):
@@ -35,10 +39,32 @@ class CategoriaViewSet(DoUsuarioViewSet):
 
 
 class ContaFinanceiraViewSet(DoUsuarioViewSet):
+    """Contas. `saldo_centavos` é o saldo de hoje (sem as transações agendadas)."""
+
     model = ContaFinanceira
     serializer_class = serializers.ContaFinanceiraSerializer
     filterset_class = filtros.ContaFinanceiraFiltro
     mensagem_protegido = "A conta tem transações: desative-a em vez de apagar."
+
+    def get_queryset(self):
+        return saldos.com_saldo(super().get_queryset(), timezone.localdate())
+
+    @extend_schema(responses={200: serializers.FaturaSerializer, 204: None})
+    @action(detail=True, methods=["get"])
+    def fatura(self, request, pk=None):
+        """A próxima fatura do cartão (a que vence de hoje em diante), para o "Pagar fatura".
+        204 se a conta não é cartão."""
+        from apps.dashboard.projecao import Planejamento
+
+        conta = self.get_object()
+        if not conta.cartao:
+            return Response(status=204)
+        hoje = timezone.localdate()
+        planejamento = Planejamento(request.user, hoje, hoje, hoje + datetime.timedelta(days=62))
+        fatura = planejamento.proxima_fatura(conta.pk)
+        if fatura is None:
+            return Response(status=204)
+        return Response(serializers.FaturaSerializer(vars(fatura)).data)
 
 
 class RegraCategoriaViewSet(DoUsuarioViewSet):
@@ -65,12 +91,23 @@ class TransacaoViewSet(DoUsuarioViewSet):
     filterset_class = filtros.TransacaoFiltro
 
     def get_queryset(self):
+        outra_perna = Transacao.objects.filter(
+            usuario=OuterRef("usuario"), transferencia=OuterRef("transferencia")
+        ).exclude(pk=OuterRef("pk"))
         return (
             super()
             .get_queryset()
             .select_related("categoria")
             .prefetch_related(Prefetch("partes", queryset=Transacao.objects.order_by("criado_em")))
+            .annotate(
+                conta_da_outra_perna=Subquery(
+                    outra_perna.filter(transferencia__isnull=False).values("conta")[:1]
+                )
+            )
         )
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), "hoje": timezone.localdate()}
 
     def filter_queryset(self, queryset):
         queryset = super().filter_queryset(queryset)
@@ -110,6 +147,33 @@ class TransacaoViewSet(DoUsuarioViewSet):
             except servico_transacoes.DivisaoInvalida as erro:
                 raise drf_serializers.ValidationError({"itens": str(erro)}) from erro
         return Response(self.get_serializer(self.get_queryset().get(pk=transacao.pk)).data)
+
+
+class TransferenciaView(APIView):
+    """Transferência entre contas próprias. Para pagar a fatura, o destino é o cartão.
+    Cria a saída na origem e a entrada no destino, ligadas e ignoradas (não contam como
+    despesa nem receita). Com data futura, as duas ficam agendadas."""
+
+    @extend_schema(
+        request=serializers.TransferenciaSerializer,
+        responses={201: serializers.TransferenciaCriadaSerializer},
+        tags=["transacoes"],
+    )
+    def post(self, request):
+        entrada = serializers.TransferenciaSerializer(
+            data=request.data, context={"request": request}
+        )
+        entrada.is_valid(raise_exception=True)
+        try:
+            saida, chegada = criar_transferencia(request.user, **entrada.validated_data)
+        except TransferenciaInvalida as erro:
+            raise drf_serializers.ValidationError(str(erro)) from erro
+        contexto = {"request": request, "hoje": timezone.localdate()}
+        dados = {
+            "saida": serializers.TransacaoSerializer(saida, context=contexto).data,
+            "entrada": serializers.TransacaoSerializer(chegada, context=contexto).data,
+        }
+        return Response(dados, status=201)
 
 
 def mes_da_query(request):
@@ -165,6 +229,11 @@ class OcorrenciaViewSet(DoUsuarioSomenteLeituraViewSet):
                         status=Ocorrencia.Status.PREVISTA,
                         vencimento__lt=hoje,
                         then=Value(Ocorrencia.Status.ATRASADA),
+                    ),
+                    # Quitada por uma transação de data futura: ainda não saiu da conta.
+                    When(
+                        Q(status=Ocorrencia.Status.PAGA, transacao__data__gt=hoje),
+                        then=Value(Ocorrencia.Status.AGENDADA),
                     ),
                     default=F("status"),
                     output_field=CharField(),

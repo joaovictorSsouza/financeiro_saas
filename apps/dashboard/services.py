@@ -21,13 +21,14 @@ from apps.financas.datas import primeiro_dia, somar_meses, ultimo_dia, ultimos_m
 from apps.financas.models import (
     Categoria,
     ContaFinanceira,
-    Ocorrencia,
     Orcamento,
     Recorrencia,
     Transacao,
 )
 from apps.financas.services.casamento import preparar_meses
 from apps.financas.services.texto import normalizar
+
+from .projecao import Planejamento, janela_para
 
 DIAS_PROXIMAS_CONTAS = 7
 DIAS_AVISO_CONSENTIMENTO = 15
@@ -178,46 +179,27 @@ def orcamentos(usuario, gastos: dict, categorias: dict, mes) -> list[dict]:
     return sorted(itens, key=lambda i: i["percentual"], reverse=True)
 
 
-def _ocorrencias_nao_pagas(usuario, mes) -> tuple[int, int]:
-    """(contas a pagar, receitas a receber) do mês, numa query."""
-    t = Ocorrencia.objects.filter(
-        usuario=usuario, mes_referencia=mes, status=Ocorrencia.Status.PREVISTA
-    ).aggregate(
-        contas=_soma(filter=Q(recorrencia__tipo=Recorrencia.Tipo.CONTA)),
-        receitas=_soma(filter=Q(recorrencia__tipo=Recorrencia.Tipo.RECEITA)),
-    )
-    return t["contas"], t["receitas"]
-
-
 def _limite_proximas_contas(hoje: datetime.date) -> datetime.date:
     return hoje + datetime.timedelta(days=DIAS_PROXIMAS_CONTAS)
 
 
-def proximas_contas(usuario, hoje: datetime.date, preparar: bool = True) -> list[dict]:
+def proximas_contas(usuario, hoje: datetime.date, planejamento=None) -> list[dict]:
+    """Contas previstas dos próximos 7 dias (independe do mês consultado). Com o
+    `planejamento` já carregado, não faz query."""
     limite = _limite_proximas_contas(hoje)
-    # Independe do mês consultado; a janela pode entrar no mês seguinte.
-    if preparar:
+    if planejamento is None:
         preparar_meses(usuario, [hoje, limite])
-    ocorrencias = (
-        Ocorrencia.objects.filter(
-            usuario=usuario,
-            recorrencia__tipo=Recorrencia.Tipo.CONTA,
-            status=Ocorrencia.Status.PREVISTA,
-            vencimento__gte=hoje,
-            vencimento__lte=limite,
-        )
-        .select_related("recorrencia")
-        .order_by("vencimento")
-    )
+        planejamento = Planejamento(usuario, hoje, hoje, limite)
     return [
         {
-            "ocorrencia": o.pk,
-            "nome": o.recorrencia.nome,
-            "vencimento": o.vencimento,
-            "valor_centavos": o.valor_centavos,
-            "categoria": o.recorrencia.categoria_id,
+            "ocorrencia": o["pk"],
+            "nome": o["nome"],
+            "vencimento": o["vencimento"],
+            "valor_centavos": o["valor_centavos"],
+            "categoria": o["categoria"],
         }
-        for o in ocorrencias
+        for o in planejamento.ocorrencias
+        if o["tipo"] == Recorrencia.Tipo.CONTA and hoje <= o["vencimento"] <= limite
     ]
 
 
@@ -325,37 +307,99 @@ def alertas(usuario, mes, hoje: datetime.date | None = None, conexoes=None) -> l
     return itens
 
 
+def meses_ate(hoje: datetime.date, ate: datetime.date) -> list[datetime.date]:
+    """Do mês atual até o mês de `ate`."""
+    mes, fim, meses = primeiro_dia(hoje), primeiro_dia(ate), []
+    while mes <= fim:
+        meses.append(mes)
+        mes = somar_meses(mes, 1)
+    return meses
+
+
+def fim_do_mes(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> dict:
+    """O que entrou no cálculo do fim do mês (a lista que abre ao tocar no card)."""
+    hoje = hoje or timezone.localdate()
+    mes = primeiro_dia(mes)
+    de, ate = janela_para(mes, hoje, meses_seguintes=0)
+    preparar_meses(usuario, [mes, *meses_ate(hoje, ate)])
+    planejamento = Planejamento(usuario, hoje, de, ate)
+    fim = ultimo_dia(mes)
+    agendadas = []
+    if mes >= primeiro_dia(hoje):
+        agendadas = list(
+            Transacao.objects.filter(
+                usuario=usuario,
+                transacao_pai__isnull=True,
+                conta__ativa=True,
+                data__gt=hoje,
+                data__gte=mes,
+                data__lte=fim,
+            )
+            .exclude(conta__tipo=ContaFinanceira.Tipo.CARTAO_CREDITO)
+            .values(
+                "pk",
+                "data",
+                "descricao",
+                "valor_centavos",
+                "tipo",
+                "conta",
+                "ignorada",
+                "transferencia",
+            )
+            .order_by("data", "criado_em")
+        )
+    return {
+        "detalhamento": planejamento.detalhamento(mes),
+        "agendadas": [
+            {**t, "transacao": t.pop("pk"), "transferencia": t["transferencia"] is not None}
+            for t in agendadas
+        ],
+        "ocorrencias": [
+            {
+                "ocorrencia": o["pk"],
+                "nome": o["nome"],
+                "tipo": o["tipo"],
+                "mes_referencia": o["mes_referencia"],
+                "vencimento": o["vencimento"],
+                "valor_centavos": o["valor_centavos"],
+                "atrasada_de_mes_anterior": o["atrasada_de_mes_anterior"],
+            }
+            for o in planejamento.ocorrencias_do_detalhamento(mes)
+        ],
+        "faturas": [vars(f) for f in planejamento.faturas_entre(max(mes, hoje), fim)]
+        if mes >= primeiro_dia(hoje)
+        else [],
+    }
+
+
 def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> dict:
     """Cada parte é uma query agregada (cerca de 12 no total, mais a autenticação): com o
     banco longe, o que pesa é o número de idas e voltas, não o tamanho do resultado."""
     hoje = hoje or timezone.localdate()
     mes = primeiro_dia(mes)
-    # O mês consultado e os da janela de próximas contas, numa query só.
-    preparar_meses(usuario, [mes, hoje, _limite_proximas_contas(hoje)])
+    de, ate = janela_para(mes, hoje)
+    # Numa query só: o mês consultado, a janela de próximas contas e os meses da projeção
+    # (do atual até o último da faixa), para as ocorrências deles existirem.
+    preparar_meses(usuario, [mes, hoje, _limite_proximas_contas(hoje), *meses_ate(hoje, ate)])
 
     do_mes = transacoes_do_mes(usuario, mes)
     conexoes = conexoes_bancarias(usuario)
     atual, anterior, fatura_cartao = _totais_do_mes_e_anterior(usuario, mes)
-
-    saldo_atual = (
-        ContaFinanceira.objects.filter(usuario=usuario, ativa=True)
-        .exclude(tipo=ContaFinanceira.Tipo.CARTAO_CREDITO)
-        .aggregate(total=_soma("saldo_centavos"))["total"]
+    planejamento = Planejamento(usuario, hoje, de, ate)
+    detalhe = planejamento.detalhamento(mes)
+    do_mes_pendentes = [o for o in planejamento.ocorrencias if o["mes_referencia"] == mes]
+    contas_a_pagar = sum(
+        o["valor_centavos"] for o in do_mes_pendentes if o["tipo"] == Recorrencia.Tipo.CONTA
     )
-    contas_a_pagar, receitas_a_receber = _ocorrencias_nao_pagas(usuario, mes)
-
-    # Para meses passados o saldo de hoje não diz nada sobre o fim daquele mês.
-    saldo_previsto = (
-        saldo_atual + receitas_a_receber - contas_a_pagar - fatura_cartao
-        if mes >= primeiro_dia(hoje)
-        else None
+    receitas_a_receber = sum(
+        o["valor_centavos"] for o in do_mes_pendentes if o["tipo"] == Recorrencia.Tipo.RECEITA
     )
     gastos = _gasto_liquido_por_categoria(do_mes)
     categorias = _categorias(usuario)
 
     return {
         "mes": mes,
-        "saldo_atual": saldo_atual,
+        "saldo_atual": planejamento.saldo_hoje,
         "receitas_mes": atual["receitas"],
         "despesas_mes": atual["despesas"],
         "comparacao_mes_anterior": {
@@ -365,9 +409,11 @@ def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> di
         "contas_a_pagar": contas_a_pagar,
         "receitas_a_receber": receitas_a_receber,
         "fatura_cartao": fatura_cartao,
-        "saldo_previsto_fim_mes": saldo_previsto,
+        "saldo_previsto_fim_mes": detalhe["saldo_fim"],
+        "fim_do_mes": detalhe,
+        "proximos_meses": planejamento.proximos_meses(mes),
         "gastos_por_categoria": gastos_por_categoria(gastos, categorias, atual["despesas"]),
-        "proximas_contas": proximas_contas(usuario, hoje, preparar=False),
+        "proximas_contas": proximas_contas(usuario, hoje, planejamento),
         "orcamentos": orcamentos(usuario, gastos, categorias, mes),
         "maiores_gastos": maiores_gastos(do_mes),
         "alertas": alertas(usuario, mes, hoje, conexoes),

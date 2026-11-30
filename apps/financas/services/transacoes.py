@@ -1,28 +1,20 @@
-"""Criação, edição e exclusão de transações mantendo o saldo das contas manuais.
+"""Criação, edição e exclusão de transações.
 
-O saldo de uma conta manual acompanha as transações (inclusive as ignoradas, porque uma
-transferência move dinheiro de verdade). Contas da Pluggy recebem o saldo do banco.
-Partes de uma divisão não mexem no saldo: a original já contou.
+O saldo das contas não é armazenado: é calculado a partir da âncora e das transações até
+a data (`saldos.py`). Por isso aqui não há ajuste de saldo, e uma transação com data futura
+(agendada) só mexe no saldo quando a data chega.
 """
 
 from django.db import transaction
-from django.db.models import F
 
-from apps.financas.models import ContaFinanceira, Ocorrencia, Transacao
+from apps.financas.models import Ocorrencia, Transacao
 
 from .casamento import casar_perto_de
 from .regras import aplicar_regras
+from .transferencias import outra_perna
 
-
-def _ajustar_saldo(conta_id, delta: int) -> None:
-    if delta:
-        ContaFinanceira.objects.filter(pk=conta_id, pluggy_account_id="").update(
-            saldo_centavos=F("saldo_centavos") + delta
-        )
-
-
-def _efeito(t: Transacao) -> int:
-    return 0 if t.transacao_pai_id else t.efeito_no_saldo
+# Numa perna de transferência, estes campos valem para as duas.
+CAMPOS_COMPARTILHADOS_NA_TRANSFERENCIA = ("valor_centavos", "data")
 
 
 @transaction.atomic
@@ -38,7 +30,6 @@ def criar_transacao(usuario, casar: bool = True, **dados) -> Transacao:
     if t.categoria_id is None:
         aplicar_regras(t, salvar=False)
     t.save()
-    _ajustar_saldo(t.conta_id, _efeito(t))
     if casar:
         _casar(t)
     return t
@@ -63,7 +54,6 @@ def atualizar_transacao(
     """Mudar a categoria ou `ignorada` pela edição marca o campo como escolha do usuário
     (a sincronização com o banco não mexe mais nele). A sincronização chama com
     `pelo_usuario=False`."""
-    conta_anterior, efeito_anterior = t.conta_id, _efeito(t)
     categoria_anterior = t.categoria_id
     tipo_e_ignorada_anteriores = (t.tipo, t.ignorada)
     for campo, valor in dados.items():
@@ -73,8 +63,8 @@ def atualizar_transacao(
     if pelo_usuario and "ignorada" in dados and t.ignorada != tipo_e_ignorada_anteriores[1]:
         t.ignorada_definida_manualmente = True
     t.save()
-    _ajustar_saldo(conta_anterior, -efeito_anterior)
-    _ajustar_saldo(t.conta_id, _efeito(t))
+    if t.transferencia:
+        _propagar_na_transferencia(t, dados)
     if (t.tipo, t.ignorada) != tipo_e_ignorada_anteriores:
         _liberar_ocorrencia(t)
         t.partes.update(ignorada=t.ignorada)
@@ -83,9 +73,22 @@ def atualizar_transacao(
     return t
 
 
+def _propagar_na_transferencia(t: Transacao, dados: dict) -> None:
+    mudou = {c: getattr(t, c) for c in CAMPOS_COMPARTILHADOS_NA_TRANSFERENCIA if c in dados}
+    outra = outra_perna(t)
+    if outra and mudou:
+        for campo, valor in mudou.items():
+            setattr(outra, campo, valor)
+        outra.save(update_fields=[*mudou, "atualizado_em"])
+
+
 @transaction.atomic
 def excluir_transacao(t: Transacao) -> None:
-    _ajustar_saldo(t.conta_id, -_efeito(t))
+    """Apagar uma perna de transferência apaga a outra."""
+    if t.transferencia:
+        Transacao.objects.filter(usuario_id=t.usuario_id, transferencia=t.transferencia).exclude(
+            pk=t.pk
+        ).delete()
     _liberar_ocorrencia(t)
     t.delete()
 
@@ -101,6 +104,8 @@ def dividir_transacao(t: Transacao, itens: list[dict]) -> Transacao:
     substitui a divisão anterior. Não mexe no saldo (a original já contou)."""
     if t.transacao_pai_id:
         raise DivisaoInvalida("Não é possível dividir uma parte de outra divisão.")
+    if t.transferencia:
+        raise DivisaoInvalida("Uma transferência entre contas não pode ser dividida.")
     if len(itens) < 2:
         raise DivisaoInvalida("Informe pelo menos 2 partes.")
     if sum(item["valor_centavos"] for item in itens) != t.valor_centavos:

@@ -45,8 +45,7 @@ def test_cria_transacao_ajusta_saldo_e_aplica_regra(cliente_autenticado, usuario
     assert corpo["categoria_definida_manualmente"] is False
     assert corpo["origem"] == "manual"
     assert corpo["sugestao_regra"] is None
-    conta.refresh_from_db()
-    assert conta.saldo_centavos == 8_500
+    assert cliente_autenticado.get(f"/api/v1/contas/{conta.pk}/").json()["saldo_centavos"] == 8_500
 
 
 @pytest.mark.parametrize("valor", [0, -100])
