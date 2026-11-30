@@ -230,8 +230,8 @@ function FormRecorrenciaCarregado({
             aria-invalid={erros.categoria ? true : undefined}
             className="flex min-h-12 items-center justify-between gap-3 text-sm"
           >
-            <span className="text-secundario">Categoria</span>
-            <span className="flex items-center gap-2">
+            <span className="shrink-0 text-secundario">Categoria</span>
+            <span className="flex min-w-0 items-center gap-2">
               {escolhida ? (
                 <>
                   <AvatarCategoria
@@ -239,12 +239,12 @@ function FormRecorrenciaCarregado({
                     cor={mapa.cor(escolhida.id)}
                     className="size-7"
                   />
-                  <span className="text-base">{escolhida.nome}</span>
+                  <span className="truncate text-base">{escolhida.nome}</span>
                 </>
               ) : (
                 <span className="text-base text-mudo">Escolher</span>
               )}
-              <ChevronRight aria-hidden className="size-4 text-secundario" />
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-secundario" />
             </span>
           </button>
           {erros.categoria && (
