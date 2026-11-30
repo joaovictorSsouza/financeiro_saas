@@ -180,6 +180,102 @@ function resumo(mes: string, longos: boolean): Json {
   };
 }
 
+/** Análises: dados fixos (o cálculo é do backend), menos as assinaturas, que somem quando
+ * viram conta fixa. Com `longos`, textos e valores longos e muitas linhas. */
+function analises(estado: Estado, periodo: string, ate: string, longos: boolean): Json {
+  const nome = (curto: string) => (longos ? DESCRICAO_LONGA : curto);
+  const valor = (normal: number) => (longos ? VALOR_LONGO : normal);
+  const meses = Array.from({ length: 12 }, (_, i) => {
+    const total = 2026 * 12 + 10 - (11 - i); // novembro de 2026 = índice 11
+    const ano = Math.floor(total / 12);
+    const mes = String((total % 12) + 1).padStart(2, '0');
+    return `${String(ano)}-${mes}-01`;
+  });
+  const categoria = (id: string, curto: string, total: number, pct: number | null) => ({
+    categoria: id,
+    nome: nome(curto),
+    icone: '',
+    cor: '#000000',
+    total_centavos: valor(total),
+    anterior_centavos: valor(total),
+    diferenca_centavos: 0,
+    percentual: longos ? -99.9 : pct,
+    evolucao: meses.map((mes, i) => ({ mes, total_centavos: valor(total - i * 1000) })),
+  });
+  const fixas = new Set(estado.recorrencias.map((r) => normalizar(r.nome)));
+  const assinaturas = [
+    // Com `longos`, o nome não pode ser igual ao das contas fixas longas (sairia da lista).
+    {
+      chave: 'netflix com',
+      nome: longos ? `NETFLIX ${DESCRICAO_LONGA}` : 'NETFLIX.COM',
+      valor: 5590,
+      dia: 12,
+    },
+    {
+      chave: 'spotify',
+      nome: longos ? `Spotify ${DESCRICAO_LONGA}` : 'Spotify',
+      valor: 2190,
+      dia: 3,
+    },
+  ]
+    .filter((a) => !fixas.has(normalizar(a.nome)))
+    .map((a) => ({
+      chave: a.chave,
+      nome: a.nome,
+      valor_mensal_centavos: valor(a.valor),
+      meses: 4,
+      dia_do_mes: a.dia,
+      categoria: 'cat-mor',
+      conta: 'conta-cc',
+    }));
+  const repetir = <T>(item: (i: number) => T) =>
+    Array.from({ length: longos ? 8 : 1 }, (_, i) => item(i));
+  return {
+    periodo,
+    inicio: `${ate}-01`,
+    fim: `${ate}-30`,
+    anterior_inicio: '2026-10-01',
+    anterior_fim: '2026-10-31',
+    rotulos: {
+      titulo: periodo === 'ano' ? '2026 × 2025 (jan–nov)' : 'Novembro × outubro',
+      atual: 'nov',
+      anterior: 'out',
+    },
+    resumo: {
+      texto: `Você gastou R$ 535 a menos que em outubro, principalmente em ${nome('Alimentação')}.`,
+      destaque: 'R$ 535 a menos',
+      sentido: 'menos',
+    },
+    total_centavos: valor(430000),
+    anterior_centavos: valor(483500),
+    diferenca_centavos: -53500,
+    percentual: -11.1,
+    categorias: [
+      categoria('cat-mor', 'Moradia', 210000, 0),
+      categoria('cat-ali', 'Alimentação', 148000, -22.1),
+      categoria('cat-tra', 'Transporte', 82000, 9.3),
+      ...repetir((i) => categoria(`cat-longa-${String(i)}`, 'Longa', 1000, null)),
+    ],
+    onde_mais_gasto: repetir((i) => ({
+      chave: `uber trip ${String(i)}`,
+      descricao: nome('UBER *TRIP'),
+      total_centavos: valor(42000),
+      vezes: 14,
+      categoria: 'cat-tra',
+    })),
+    maiores_gastos: repetir((i) => ({
+      transacao: `t-maior-${String(i)}`,
+      data: '2026-11-05',
+      descricao: nome('Aluguel'),
+      valor_centavos: valor(210000),
+      categoria: 'cat-mor',
+      conta: 'conta-cc',
+    })),
+    assinaturas,
+    assinaturas_total_centavos: assinaturas.reduce((soma, a) => soma + a.valor_mensal_centavos, 0),
+  };
+}
+
 type Estado = {
   contas: Json[];
   categorias: Json[];
@@ -449,6 +545,13 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
         ],
       };
     },
+    'GET /api/v1/dashboard/analises/': (_c, _p, url) =>
+      analises(
+        estado,
+        url.searchParams.get('periodo') ?? 'mes',
+        url.searchParams.get('ate') ?? HOJE.slice(0, 7),
+        longos,
+      ),
     'GET /api/v1/dashboard/evolucao/': () =>
       ['06', '07', '08', '09', '10', '11'].map((m) => ({
         mes: `2026-${m}-01`,

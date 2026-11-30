@@ -28,7 +28,7 @@ export function CartaoResumo({ analises }: { analises: Analises }) {
   return (
     <section aria-label="Resumo" className="flex flex-col gap-1 rounded-cartao bg-cartao p-4">
       <span className="text-xs text-secundario">{analises.rotulos.titulo}</span>
-      <p className="text-lg leading-snug font-semibold">
+      <p className="text-lg leading-snug font-semibold [overflow-wrap:anywhere]">
         {antes}
         {realce && (
           <span

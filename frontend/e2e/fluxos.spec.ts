@@ -227,3 +227,47 @@ test('exportar o CSV do mês pelos Ajustes', async ({ page }) => {
   await painel.getByRole('button', { name: /arquivo$/ }).tap();
   expect((await download).suggestedFilename()).toBe('transacoes_2026-11.csv');
 });
+
+test('análises: trocar o período, ver a evolução e transformar a assinatura em conta fixa', async ({
+  page,
+}) => {
+  await page.goto('/analises');
+  await expect(page.getByText('Novembro × outubro')).toBeVisible();
+  await expect(page.getByText('R$ 535 a menos')).toBeVisible();
+
+  await page.getByRole('radio', { name: 'Ano' }).tap();
+  await expect(page.getByText('2026 × 2025 (jan–nov)')).toBeVisible();
+  expect(
+    api.chamadas('GET /api/v1/dashboard/analises/').length,
+    'uma consulta por período',
+  ).toBeGreaterThanOrEqual(2);
+
+  await page.getByRole('button', { name: /^Alimentação:/ }).tap();
+  const evolucao = page.getByRole('dialog', { name: 'Evolução de Alimentação' });
+  await expect(evolucao.getByRole('img', { name: /Gasto mensal em Alimentação/ })).toBeVisible();
+  await evolucao.getByRole('button', { name: 'Cancelar' }).tap();
+  await expect(evolucao).toBeHidden();
+
+  const assinaturas = page.getByRole('region', { name: 'Assinaturas detectadas' });
+  await expect(assinaturas).toContainText('R$ 77,80/mês');
+  await assinaturas.getByRole('button', { name: 'Transformar em conta fixa' }).first().tap();
+  const painel = page.getByRole('dialog', { name: 'Nova conta fixa' });
+  await expect(painel.getByLabel('Nome')).toHaveValue('NETFLIX.COM');
+  await expect(painel.getByLabel('Valor previsto')).toHaveValue('55,90');
+  await painel.getByRole('button', { name: 'Adicionar conta fixa' }).tap();
+  await expect(page.getByText(/Conta fixa cadastrada/)).toBeVisible();
+  await expect(painel).toBeHidden();
+  expect(api.chamadas('POST /api/v1/recorrencias/')).toEqual([
+    expect.objectContaining({
+      tipo: 'conta',
+      nome: 'NETFLIX.COM',
+      valor_previsto_centavos: 5590,
+      dia_do_mes: 12,
+      categoria: 'cat-mor',
+      conta_padrao: 'conta-cc',
+    }),
+  ]);
+  // Virou conta fixa: sai das assinaturas detectadas.
+  await expect(assinaturas).not.toContainText('NETFLIX.COM');
+  await expect(assinaturas).toContainText('R$ 21,90/mês');
+});

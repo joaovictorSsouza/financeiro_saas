@@ -45,17 +45,19 @@ export function Analises() {
 
   return (
     <>
-      <Cabecalho titulo="Análises" />
-      <div className="flex items-center justify-between gap-2">
-        <MesSeletor compacto />
-        <Segmentado
-          rotulo="Período"
-          opcoes={PERIODOS}
-          valor={periodo}
-          aoMudar={setPeriodo}
-          className="shrink-0"
-        />
-      </div>
+      <Cabecalho
+        titulo="Análises"
+        direita={
+          <Segmentado
+            rotulo="Período"
+            opcoes={PERIODOS}
+            valor={periodo}
+            aoMudar={setPeriodo}
+            className="shrink-0"
+          />
+        }
+      />
+      <MesSeletor compacto className="self-start" />
       <EstadoConsulta consulta={consulta}>
         {(analises) => (
           <>
