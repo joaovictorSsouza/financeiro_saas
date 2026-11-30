@@ -14,7 +14,35 @@ permissions:
   contents: read
 
 jobs:
+  # Filtro por caminho: mudanças só em frontend/ não rodam o CI do backend, e vice-versa.
+  # O próprio workflow conta para os dois lados.
+  mudancas:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      backend: ${{ steps.filtro.outputs.backend }}
+      frontend: ${{ steps.filtro.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filtro
+        with:
+          predicate-quantifier: every
+          filters: |
+            backend:
+              - '**'
+              - '!frontend/**'
+              - '!docs/**'
+              - '!*.md'
+            frontend:
+              - '{frontend/**,.github/workflows/ci.yml}'
+
+  # ---------------------------------------------------------------- Backend
   lint:
+    needs: mudancas
+    if: needs.mudancas.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -26,6 +54,8 @@ jobs:
       - run: uv run ruff format --check .
 
   test:
+    needs: mudancas
+    if: needs.mudancas.outputs.backend == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -56,20 +86,112 @@ jobs:
       - run: uv run pytest --cov --cov-report=term-missing
 
   docker:
+    needs: mudancas
+    if: needs.mudancas.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Build da imagem de produção
         run: docker build --build-arg GIT_SHA=${{ github.sha }} -t financeiro-api:ci .
 
+  # ---------------------------------------------------------------- Frontend (frontend/)
+  front-lint:
+    needs: mudancas
+    if: needs.mudancas.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+
+  front-test:
+    needs: mudancas
+    if: needs.mudancas.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test --coverage
+
+  # Build do app (dentro da imagem: pnpm build) e da imagem nginx de produção.
+  front-build:
+    needs: mudancas
+    if: needs.mudancas.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build da imagem do frontend
+        run: docker build --build-arg GIT_SHA=${{ github.sha }} -t financeiro-front:ci frontend
+      - name: Valida a configuração do nginx
+        run: |
+          docker run --rm -e API_UPSTREAM=http://127.0.0.1:8000 financeiro-front:ci \
+            sh -c '/docker-entrypoint.sh nginx -t'
+
+  # Os tipos da API no frontend (frontend/src/api) são gerados do OpenAPI do backend e
+  # ficam versionados. Mudou um serializer sem rodar `pnpm gen:api`? Este job falha.
+  api-schema:
+    needs: mudancas
+    if: needs.mudancas.outputs.backend == 'true' || needs.mudancas.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      - run: pnpm gen:api
+        working-directory: frontend
+      - name: Confere se o schema versionado está atualizado
+        run: |
+          if ! git diff --exit-code -- frontend/src/api; then
+            echo "::error::Os tipos da API estão desatualizados. Rode 'make front-gen-api' e commite frontend/src/api."
+            exit 1
+          fi
+
   # CD: só depois de lint, testes e build verdes, e só em push na main.
+  # Só quando o backend mudou.
   deploy:
-    needs: [lint, test, docker]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [mudancas, lint, test, docker, api-schema]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.mudancas.outputs.backend == 'true'
     runs-on: ubuntu-latest
     environment:
       name: production
-      url: ${{ vars.HEALTHCHECK_URL }}
+      url: ${{ vars.FRONTEND_URL || vars.HEALTHCHECK_URL }}
     # Um deploy por vez. Um push novo espera o atual terminar (não cancela).
     concurrency:
       group: deploy-production
@@ -97,15 +219,24 @@ jobs:
           fi
           echo "Deploy disparado para ${GITHUB_SHA}."
 
+      # Com o frontend no ar, a API é acessada só pelo nginx do app: o health passa por ele
+      # (${FRONTEND_URL}/api/health/). Sem FRONTEND_URL, usa o HEALTHCHECK_URL de antes.
       - name: Espera a versão nova responder no health
         env:
-          HEALTHCHECK_URL: ${{ vars.HEALTHCHECK_URL }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          HEALTHCHECK_URL_ANTIGO: ${{ vars.HEALTHCHECK_URL }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ -n "$FRONTEND_URL" ]; then
+            HEALTHCHECK_URL="${FRONTEND_URL%/}/api/health/"
+          else
+            HEALTHCHECK_URL="$HEALTHCHECK_URL_ANTIGO"
+          fi
           if [ -z "$HEALTHCHECK_URL" ]; then
-            echo "::error::Variável HEALTHCHECK_URL não configurada."
+            echo "::error::Configure a variável FRONTEND_URL (ou HEALTHCHECK_URL)."
             exit 1
           fi
+          echo "Health: ${HEALTHCHECK_URL}"
           limite=$(( $(date +%s) + 600 ))   # 10 minutos
           while [ "$(date +%s)" -lt "$limite" ]; do
             corpo=$(curl --fail --silent --show-error --max-time 10 "$HEALTHCHECK_URL" || true)
@@ -157,3 +288,83 @@ jobs:
           fi
           # O worker não tem health HTTP: só registra o disparo.
           echo "Deploy do worker disparado para ${GITHUB_SHA}."
+
+  # Deploy do frontend: só quando frontend/ mudou, depois do CI verde. Se o backend também
+  # mudou, espera o job `deploy` (API no ar e saudável) terminar antes.
+  deploy-frontend:
+    needs: [mudancas, front-lint, front-test, front-build, api-schema, deploy]
+    if: >-
+      always() && !cancelled() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.mudancas.outputs.frontend == 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.FRONTEND_URL }}
+    concurrency:
+      group: deploy-frontend-production
+      cancel-in-progress: false
+    timeout-minutes: 15
+    steps:
+      - name: Dispara o deploy do frontend no Easypanel
+        id: disparo
+        env:
+          WEBHOOK: ${{ secrets.EASYPANEL_FRONTEND_DEPLOY_WEBHOOK }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "::warning::Segredo EASYPANEL_FRONTEND_DEPLOY_WEBHOOK não configurado; frontend não atualizado."
+            echo "disparado=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # --silent sem --show-error: nenhuma mensagem do curl (que poderia citar o host).
+          status=0
+          curl --fail --silent --output /dev/null \
+            --request POST \
+            --connect-timeout 10 --max-time 30 \
+            --retry 3 --retry-delay 5 --retry-all-errors \
+            "$WEBHOOK" || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Falha ao chamar o webhook do frontend no Easypanel (curl saiu com $status)."
+            exit 1
+          fi
+          echo "disparado=true" >> "$GITHUB_OUTPUT"
+          echo "Deploy do frontend disparado para ${GITHUB_SHA}."
+
+      - name: Espera a versão nova do frontend responder
+        if: steps.disparo.outputs.disparado == 'true'
+        env:
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$FRONTEND_URL" ]; then
+            echo "::error::Variável FRONTEND_URL não configurada."
+            exit 1
+          fi
+          URL_VERSAO="${FRONTEND_URL%/}/versao.json"
+          limite=$(( $(date +%s) + 600 ))   # 10 minutos
+          while [ "$(date +%s)" -lt "$limite" ]; do
+            corpo=$(curl --fail --silent --show-error --max-time 10 \
+              --header 'Cache-Control: no-cache' "${URL_VERSAO}?t=$(date +%s)" || true)
+            versao=$(printf '%s' "$corpo" | jq -r '.versao // empty' 2>/dev/null || true)
+
+            if [ "$versao" = "$GITHUB_SHA" ]; then
+              echo "Frontend ${GITHUB_SHA} no ar."
+              exit 0
+            fi
+
+            # A main andou e já está no ar um commit mais novo que contém este: coberto.
+            if [ -n "$versao" ]; then
+              relacao=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...${versao}" \
+                --jq .status 2>/dev/null || true)
+              if [ "$relacao" = "ahead" ]; then
+                echo "No ar: ${versao}, mais novo e contém ${GITHUB_SHA}. OK."
+                exit 0
+              fi
+            fi
+
+            echo "Aguardando... versao=${versao:-sem resposta}"
+            sleep 15
+          done
+          echo "::error::A versão ${GITHUB_SHA} do frontend não apareceu em 10 minutos."
+          exit 1
