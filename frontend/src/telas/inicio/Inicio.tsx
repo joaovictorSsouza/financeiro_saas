@@ -1,0 +1,97 @@
+import { useQuery } from '@tanstack/react-query';
+import { Settings } from 'lucide-react';
+import { Link } from 'react-router';
+
+import { consultas, useMe, useOcorrencias } from '@/api/consultas';
+import { useMes } from '@/estado/useMes';
+import { useMapaCategorias } from '@/estado/useMapaCategorias';
+import { saudacao } from '@/lib/datas';
+import { Carregando, Erro, Esqueleto, TelaOffline } from '@/ui/Estados';
+import { MesSeletor } from '@/ui/MesSeletor';
+
+import {
+  CartaoAlertas,
+  CartaoDestaque,
+  CartaoEvolucao,
+  CartaoGastosPorCategoria,
+  CartaoMaioresGastos,
+  CartaoOrcamentos,
+  CartaoProximasContas,
+  CartoesReceitasDespesas,
+} from './Cartoes';
+
+/**
+ * Dashboard (docs/design/telas/Main.dc.html) a partir de /dashboard/resumo/ e
+ * /dashboard/evolucao/. O que depende da Pluggy (última sincronização, conexões) fica de fora.
+ */
+export function Inicio() {
+  const { mes } = useMes();
+  const { data: eu } = useMe();
+  const resumo = useQuery(consultas.resumo(mes));
+  const evolucao = useQuery(consultas.evolucao(mes));
+  const ocorrencias = useOcorrencias(mes);
+  const { mapa } = useMapaCategorias();
+  const primeiroNome = eu?.nome?.trim().split(/\s+/)[0];
+
+  let conteudo;
+  if (resumo.isError) {
+    conteudo = <Erro erro={resumo.error} aoTentarDeNovo={() => void resumo.refetch()} />;
+  } else if (!resumo.isSuccess) {
+    conteudo =
+      resumo.fetchStatus === 'paused' ? (
+        <TelaOffline />
+      ) : (
+        <div role="status" aria-label="Carregando o painel" className="flex flex-col gap-3.5">
+          <Esqueleto className="h-[172px] rounded-destaque" />
+          <div className="grid grid-cols-2 gap-2.5">
+            <Esqueleto className="h-24" />
+            <Esqueleto className="h-24" />
+          </div>
+          <Esqueleto className="h-44" />
+        </div>
+      );
+  } else {
+    const dados = resumo.data;
+    const contasAPagar = (ocorrencias.data ?? []).filter(
+      (o) => o.tipo !== 'receita' && o.status !== 'paga',
+    ).length;
+    conteudo = (
+      <>
+        <CartaoDestaque resumo={dados} contasAPagar={contasAPagar} />
+        <CartaoAlertas alertas={dados.alertas} />
+        <CartoesReceitasDespesas resumo={dados} mes={mes} />
+        <CartaoGastosPorCategoria resumo={dados} mapa={mapa} />
+        <CartaoProximasContas contas={dados.proximas_contas} />
+        <CartaoOrcamentos orcamentos={dados.orcamentos} mapa={mapa} />
+        {evolucao.isSuccess ? (
+          <CartaoEvolucao meses={evolucao.data} mes={mes} />
+        ) : evolucao.isError ? null : (
+          <Carregando linhas={1} />
+        )}
+        <CartaoMaioresGastos gastos={dados.maiores_gastos} mapa={mapa} />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <header className="flex items-center justify-between px-1">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[13px] text-secundario">
+            {saudacao()}
+            {primeiroNome ? `, ${primeiroNome}` : ''}
+          </span>
+          <MesSeletor />
+        </div>
+        <Link
+          to="/ajustes"
+          aria-label="Ajustes e minhas contas"
+          className="inline-flex size-11 items-center justify-center rounded-full bg-cartao text-texto"
+        >
+          <Settings aria-hidden className="size-5" strokeWidth={1.8} />
+        </Link>
+      </header>
+      {conteudo}
+    </>
+  );
+}
