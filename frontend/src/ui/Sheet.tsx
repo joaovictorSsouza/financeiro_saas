@@ -18,6 +18,9 @@ type SheetProps = {
  */
 export function Sheet({ aberto, aoFechar, titulo, children, acao, className }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  // O evento "close" de um close() feito por nós chega depois (assíncrono). Se o painel foi
+  // reaberto nesse meio tempo (toque rápido), esse evento atrasado não pode fechar o novo.
+  const fechamentosPendentes = useRef(0);
 
   useEffect(() => {
     const dialogo = ref.current;
@@ -26,8 +29,10 @@ export function Sheet({ aberto, aoFechar, titulo, children, acao, className }: S
       if (typeof dialogo.showModal === 'function') dialogo.showModal();
       else dialogo.setAttribute('open', '');
     } else if (!aberto && dialogo.open) {
-      if (typeof dialogo.close === 'function') dialogo.close();
-      else dialogo.removeAttribute('open');
+      if (typeof dialogo.close === 'function') {
+        fechamentosPendentes.current += 1;
+        dialogo.close();
+      } else dialogo.removeAttribute('open');
     }
   }, [aberto]);
 
@@ -35,7 +40,10 @@ export function Sheet({ aberto, aoFechar, titulo, children, acao, className }: S
     <dialog
       ref={ref}
       aria-label={titulo}
-      onClose={aoFechar}
+      onClose={() => {
+        if (fechamentosPendentes.current > 0) fechamentosPendentes.current -= 1;
+        else aoFechar();
+      }}
       onCancel={(evento) => {
         evento.preventDefault();
         aoFechar();

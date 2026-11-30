@@ -1,8 +1,7 @@
-import { useId, useState, type ComponentProps } from 'react';
-
-import { centavosParaCampo, lerValor, mascararValor } from '@/lib/dinheiro';
+import { useId, type ComponentProps } from 'react';
 
 import { cx } from './classes';
+import { useCampoValor } from './useCampoValor';
 
 type CampoValorProps = Omit<
   ComponentProps<'input'>,
@@ -38,14 +37,7 @@ export function CampoValor({
 }: CampoValorProps) {
   const automatico = useId();
   const idCampo = id ?? automatico;
-  const [texto, setTexto] = useState(() => centavosParaCampo(valor));
-  const [ultimoValor, setUltimoValor] = useState(valor);
-
-  // O valor mudou por fora (ex.: formulário resetado): reflete no texto.
-  if (valor !== ultimoValor) {
-    setUltimoValor(valor);
-    if (valor !== lerValor(texto)) setTexto(centavosParaCampo(valor));
-  }
+  const { texto, onChange } = useCampoValor(valor, aoMudar);
 
   return (
     <div className={cx('flex flex-col items-center gap-1.5 py-2.5', className)}>
@@ -66,13 +58,7 @@ export function CampoValor({
           value={texto}
           aria-invalid={erro ? true : undefined}
           aria-describedby={erro ? `${idCampo}-erro` : undefined}
-          onChange={(evento) => {
-            const mascarado = mascararValor(evento.target.value);
-            const centavos = lerValor(mascarado);
-            setTexto(mascarado);
-            setUltimoValor(centavos);
-            aoMudar(centavos);
-          }}
+          onChange={onChange}
           className="field-sizing-content max-w-[11ch] min-w-[4ch] bg-transparent text-[52px] leading-none outline-none placeholder:text-mudo"
           {...resto}
         />

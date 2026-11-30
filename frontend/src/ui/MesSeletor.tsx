@@ -9,7 +9,13 @@ import { cx } from './classes';
 import { Sheet } from './Sheet';
 
 /** "Novembro 2026 ▾": abre um painel para escolher o mês (compartilhado entre as telas). */
-export function MesSeletor({ className }: { className?: string }) {
+export function MesSeletor({
+  className,
+  compacto = false,
+}: {
+  className?: string;
+  compacto?: boolean;
+}) {
   const { mes, definirMes } = useMes();
   const [aberto, setAberto] = useState(false);
   const [ano, setAno] = useState(() => partesDoMes(mes).ano);
@@ -32,7 +38,8 @@ export function MesSeletor({ className }: { className?: string }) {
         aria-haspopup="dialog"
         aria-label={`Mês: ${rotuloMes(mes)}. Trocar mês`}
         className={cx(
-          'inline-flex min-h-11 items-center gap-1.5 num text-[22px] font-semibold',
+          'inline-flex min-h-11 items-center gap-1.5',
+          compacto ? 'text-[13px] text-secundario' : 'num text-[22px] font-semibold',
           className,
         )}
       >
