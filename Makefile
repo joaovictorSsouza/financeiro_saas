@@ -2,7 +2,7 @@
 MANAGE := uv run python manage.py
 
 .PHONY: help setup up up-api down run worker sincronizar test lint format migrate makemigrations superuser convite shell \
-	front-install front-dev front-test front-lint front-format front-build front-gen-api
+	front-install front-dev front-test front-e2e front-lint front-format front-build front-gen-api
 
 help: ## Lista os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -70,6 +70,16 @@ front-dev: ## Roda o frontend em http://localhost:5173 (proxy de /api para o mak
 
 front-test: ## Testes do frontend (Vitest)
 	$(FRONT) test
+
+# Ponta a ponta (Playwright, WebKit emulando o iPhone) na imagem oficial do Playwright, que já
+# traz o WebKit e as bibliotecas do sistema. A versão da imagem é a do @playwright/test instalado.
+PLAYWRIGHT_VERSAO = $(shell node -p "require('./frontend/node_modules/@playwright/test/package.json').version" 2>/dev/null)
+
+front-e2e: ## Testes de ponta a ponta do frontend (Playwright/WebKit, via Docker; API falsa)
+	@test -n "$(PLAYWRIGHT_VERSAO)" || { echo "Rode make front-install antes."; exit 1; }
+	docker run --rm --ipc=host --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
+		-v "$(CURDIR)/frontend:/app" -w /app \
+		mcr.microsoft.com/playwright:v$(PLAYWRIGHT_VERSAO)-noble npx playwright test $(ARGS)
 
 front-lint: ## Lint do frontend (ESLint + Prettier) e checagem de tipos
 	$(FRONT) lint
