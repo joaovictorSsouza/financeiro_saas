@@ -57,9 +57,14 @@ export function Sheet({ aberto, aoFechar, titulo, children, acao, className }: S
         // Toque no fundo escuro (fora do painel) fecha.
         if (evento.target === evento.currentTarget) aoFechar();
       }}
+      // O painel é o único container de rolagem enquanto está aberto: a rolagem não vaza
+      // para o fundo (overscroll contido) e o fundo fica travado (src/index.css). Com o
+      // teclado aberto, ele sobe junto e cabe na área visível (src/layout/viewport.ts).
+      data-rolagem
       className={cx(
-        'fixed inset-x-0 top-auto bottom-0 m-0 max-h-[92dvh] w-full max-w-none overflow-y-auto',
-        'rounded-t-sheet bg-cartao px-5 pt-2.5 pb-safe text-texto backdrop:bg-sobreposicao/80',
+        'fixed inset-x-0 top-auto bottom-[var(--fundo-visivel,0px)] m-0 w-full max-w-none',
+        'max-h-[calc(var(--altura-visivel,100dvh)*0.92)]',
+        'rounded-t-sheet bg-cartao px-5 pt-2.5 pb-safe text-texto backdrop:bg-sobreposicao/80 teclado:pb-3',
         className,
       )}
     >

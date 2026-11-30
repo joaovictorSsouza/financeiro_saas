@@ -30,7 +30,7 @@ export function AvisoAtualizacao() {
   return (
     <div
       role="alert"
-      className="fixed inset-x-3 bottom-[calc(100px+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center gap-3 rounded-item border border-divisoria bg-elevado p-3 pl-4 shadow-2xl"
+      className="fixed inset-x-3 bottom-[calc(100px+env(safe-area-inset-bottom)+var(--fundo-visivel,0px))] z-40 mx-auto flex max-w-md items-center gap-3 rounded-item border border-divisoria bg-elevado p-3 pl-4 shadow-2xl"
     >
       <span className="flex-1 text-sm">Nova versão disponível</span>
       <Botao variante="fantasma" tamanho="normal" onClick={() => setTemVersaoNova(false)}>

@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { Link } from 'react-router';
 
+import { classesCabecalhoFixo, cx } from './classes';
+
 type CabecalhoProps = {
   titulo: string;
   /** Conteúdo à direita (botão "+", seletor de mês...). */
@@ -12,7 +14,9 @@ type CabecalhoProps = {
 
 export function Cabecalho({ titulo, direita, voltarPara }: CabecalhoProps) {
   return (
-    <header className="flex min-h-11 items-center justify-between gap-3 px-1">
+    <header
+      className={cx(classesCabecalhoFixo, 'flex min-h-11 items-center justify-between gap-3 px-1')}
+    >
       <div className="flex min-w-0 items-center gap-1">
         {voltarPara && (
           <Link

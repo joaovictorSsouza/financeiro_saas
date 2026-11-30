@@ -36,7 +36,9 @@ export function BarraInferior() {
   return (
     <nav
       aria-label="Navegação principal"
-      className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 items-center border-t border-divisoria bg-cartao/95 px-3 pt-2.5 pb-safe backdrop-blur"
+      // Fora da área de rolagem (TelaRolavel): não se mexe ao rolar. Some com o teclado aberto,
+      // como nos apps nativos, para não ficar por cima do campo.
+      className="grid shrink-0 grid-cols-5 items-center border-t border-divisoria bg-cartao px-3 pt-2.5 pb-safe teclado:hidden"
     >
       {ESQUERDA.map((aba) => (
         <ItemAba key={aba.para} {...aba} />
