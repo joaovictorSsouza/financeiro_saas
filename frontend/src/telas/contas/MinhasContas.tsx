@@ -13,6 +13,7 @@ import { Sheet } from '@/ui/Sheet';
 
 import { FormConta, type AcaoConta } from './FormConta';
 import { ItemConta } from './ItemConta';
+import { PagarFatura } from './PagarFatura';
 
 const MENSAGENS: Record<AcaoConta, string> = {
   criada: 'Conta adicionada.',
@@ -21,7 +22,10 @@ const MENSAGENS: Record<AcaoConta, string> = {
   reativada: 'Conta reativada.',
 };
 
-type Edicao = { modo: 'nova' } | { modo: 'editar'; conta: Conta } | null;
+type Edicao =
+  { modo: 'nova' } | { modo: 'editar'; conta: Conta } | { modo: 'pagar'; conta: Conta } | null;
+
+const TITULOS = { nova: 'Nova conta', editar: 'Editar conta', pagar: 'Pagar fatura' };
 
 export function MinhasContas() {
   const consulta = useContas();
@@ -101,9 +105,17 @@ export function MinhasContas() {
       <Sheet
         aberto={edicao !== null}
         aoFechar={() => setEdicao(null)}
-        titulo={edicao?.modo === 'editar' ? 'Editar conta' : 'Nova conta'}
+        titulo={edicao ? TITULOS[edicao.modo] : ''}
       >
-        {edicao && (
+        {edicao?.modo === 'pagar' && (
+          <PagarFatura
+            key={`pagar-${edicao.conta.id}`}
+            cartao={edicao.conta}
+            contas={consulta.data ?? []}
+            aoConcluir={() => setEdicao(null)}
+          />
+        )}
+        {edicao && edicao.modo !== 'pagar' && (
           <FormConta
             key={edicao.modo === 'editar' ? edicao.conta.id : 'nova'}
             conta={edicao.modo === 'editar' ? edicao.conta : undefined}
@@ -111,6 +123,11 @@ export function MinhasContas() {
               avisar({ mensagem: MENSAGENS[acao] });
               setEdicao(null);
             }}
+            aoPagarFatura={
+              edicao.modo === 'editar'
+                ? () => setEdicao({ modo: 'pagar', conta: edicao.conta })
+                : undefined
+            }
           />
         )}
       </Sheet>

@@ -1,4 +1,10 @@
-import { alertasVisiveis, corDoOrcamento, textoComparacao } from './dashboard';
+import {
+  alertasVisiveis,
+  corDoOrcamento,
+  linhasDoDetalhamento,
+  seloDoFimDoMes,
+  textoComparacao,
+} from './dashboard';
 
 describe('textoComparacao', () => {
   it.each([
@@ -25,4 +31,56 @@ it('cor do orçamento', () => {
   expect(corDoOrcamento(101, '#6BC4F3')).toBe('#FF8A6B');
   expect(corDoOrcamento(92, '#6BC4F3')).toBe('#F3C96B');
   expect(corDoOrcamento(50, '#6BC4F3')).toBe('#6BC4F3');
+});
+
+describe('linhasDoDetalhamento', () => {
+  const base = {
+    mes: '2026-12-01',
+    tipo: 'projetado' as const,
+    saldo_inicio: 5,
+    receitas: 250000,
+    contas_e_gastos: 70500,
+    faturas: 12000,
+    atrasadas_receitas: 0,
+    atrasadas_contas: 0,
+    outros: 0,
+    saldo_fim: 167505,
+    a_pagar: 82500,
+    a_receber: 250000,
+  };
+
+  it('soma das linhas é o saldo do fim, com sinal', () => {
+    const linhas = linhasDoDetalhamento(base);
+    expect(linhas.map((l) => l.chave)).toEqual(['inicio', 'receitas', 'contas', 'faturas']);
+    expect(linhas.reduce((t, l) => t + l.valor, 0)).toBe(base.saldo_fim);
+    expect(linhas[0]?.rotulo).toBe('Saldo no início do mês (previsto)');
+  });
+
+  it('atrasadas e outros só quando há valor, destacando as atrasadas', () => {
+    const linhas = linhasDoDetalhamento({
+      ...base,
+      atrasadas_contas: 15000,
+      atrasadas_receitas: 4000,
+      outros: -300,
+      saldo_fim: base.saldo_fim - 15000 + 4000 - 300,
+    });
+    expect(linhas.filter((l) => l.destaque).map((l) => l.valor)).toEqual([4000, -15000]);
+    expect(linhas.at(-1)).toMatchObject({ chave: 'outros', valor: -300 });
+    expect(linhas.reduce((t, l) => t + l.valor, 0)).toBe(base.saldo_fim - 15000 + 4000 - 300);
+  });
+
+  it('mês passado: saldo real, sem "(previsto)"', () => {
+    const linhas = linhasDoDetalhamento({ ...base, tipo: 'real' });
+    expect(linhas[0]?.rotulo).toBe('Saldo no início do mês');
+  });
+});
+
+describe('seloDoFimDoMes', () => {
+  const d = (parcial: object) =>
+    ({ tipo: 'projetado', a_pagar: 0, ...parcial }) as Parameters<typeof seloDoFimDoMes>[0];
+  it('"Tudo pago" só sem nada a pagar até o fim do mês', () => {
+    expect(seloDoFimDoMes(d({}))).toBe('Tudo pago');
+    expect(seloDoFimDoMes(d({ a_pagar: 1 }))).toBe('a pagar');
+    expect(seloDoFimDoMes(d({ tipo: 'real' }))).toBe('Saldo real');
+  });
 });

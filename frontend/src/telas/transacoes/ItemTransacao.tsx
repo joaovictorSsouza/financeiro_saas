@@ -20,6 +20,7 @@ export function ItemTransacao({ transacao: t, mapa, contas, aoAbrir, aoEscolherC
   const categoria = mapa.buscar(t.categoria);
   const conta = contas.get(t.conta)?.nome;
   const entrada = t.tipo === 'entrada';
+  const transferencia = Boolean(t.transferencia);
   const valor = formatarCentavos(entrada ? t.valor_centavos : -t.valor_centavos, {
     sinal: entrada ? 'sempre' : 'auto',
   });
@@ -30,7 +31,7 @@ export function ItemTransacao({ transacao: t, mapa, contas, aoAbrir, aoEscolherC
       <button
         type="button"
         onClick={aoAbrir}
-        aria-label={`${t.descricao}, ${valor}. Editar`}
+        aria-label={`${t.descricao}, ${valor}${t.agendada ? ', agendada' : ''}. Editar`}
         className="absolute inset-0 rounded-xl"
       />
       <span aria-hidden className="pointer-events-none">
@@ -43,12 +44,22 @@ export function ItemTransacao({ transacao: t, mapa, contas, aoAbrir, aoEscolherC
         )}
       </span>
       <span className="pointer-events-none flex min-w-0 flex-1 flex-col gap-0.5">
-        <span aria-hidden className="truncate text-sm">
-          {t.descricao}
+        <span aria-hidden className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-sm">{t.descricao}</span>
+          {t.agendada && (
+            <span className="shrink-0 rounded-full bg-alerta/15 px-1.5 py-px text-[10px] font-semibold text-alerta">
+              agendada
+            </span>
+          )}
         </span>
         {categoria || t.ignorada ? (
           <span aria-hidden className="truncate text-[11px] text-secundario">
-            {[categoria?.nome, conta, t.ignorada ? 'ignorada' : null, t.estorno ? 'estorno' : null]
+            {[
+              categoria?.nome,
+              conta,
+              transferencia ? 'transferência' : t.ignorada ? 'ignorada' : null,
+              t.estorno ? 'estorno' : null,
+            ]
               .filter(Boolean)
               .join(' · ')}
           </span>

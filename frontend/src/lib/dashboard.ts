@@ -35,3 +35,57 @@ export function corDoOrcamento(percentual: number, corCategoria: string): string
   if (percentual >= 85) return '#F3C96B';
   return corCategoria;
 }
+
+export type LinhaDetalhamento = {
+  chave: string;
+  rotulo: string;
+  /** Com sinal: positivo soma, negativo subtrai. */
+  valor: number;
+  /** Atrasadas de meses anteriores: aparecem destacadas. */
+  destaque?: boolean;
+};
+
+/**
+ * As linhas do "Quanto vou ter no fim do mês", na ordem: saldo no início, receitas,
+ * contas e gastos, faturas, atrasadas de meses anteriores e outros movimentos (os três
+ * últimos só quando há valor). A soma das linhas é o `saldo_fim`.
+ */
+export function linhasDoDetalhamento(d: Esquemas['DetalhamentoFimDoMes']): LinhaDetalhamento[] {
+  const real = d.tipo === 'real';
+  const linhas: LinhaDetalhamento[] = [
+    {
+      chave: 'inicio',
+      rotulo: `Saldo no início do mês${real ? '' : ' (previsto)'}`,
+      valor: d.saldo_inicio,
+    },
+    { chave: 'receitas', rotulo: 'Receitas do mês', valor: d.receitas },
+    { chave: 'contas', rotulo: 'Contas e gastos do mês', valor: -d.contas_e_gastos },
+    { chave: 'faturas', rotulo: 'Faturas do cartão', valor: -d.faturas },
+  ];
+  if (d.atrasadas_receitas) {
+    linhas.push({
+      chave: 'atrasadas-receitas',
+      rotulo: 'Receitas atrasadas de meses anteriores',
+      valor: d.atrasadas_receitas,
+      destaque: true,
+    });
+  }
+  if (d.atrasadas_contas) {
+    linhas.push({
+      chave: 'atrasadas-contas',
+      rotulo: 'Contas atrasadas de meses anteriores',
+      valor: -d.atrasadas_contas,
+      destaque: true,
+    });
+  }
+  if (d.outros) {
+    linhas.push({ chave: 'outros', rotulo: 'Outros movimentos', valor: d.outros });
+  }
+  return linhas;
+}
+
+/** O selo do card: "Tudo pago" só sem nada previsto a pagar até o fim do mês. */
+export function seloDoFimDoMes(d: Esquemas['DetalhamentoFimDoMes']): string {
+  if (d.tipo === 'real') return 'Saldo real';
+  return d.a_pagar === 0 ? 'Tudo pago' : 'a pagar';
+}

@@ -202,4 +202,31 @@ describe('Contas do mês', () => {
     abrir();
     expect(await screen.findByText('Nenhuma conta fixa neste mês')).toBeInTheDocument();
   });
+
+  it('conta quitada por um lançamento agendado aparece como agendada (já conta como paga)', async () => {
+    apiFalsa({
+      'GET /api/v1/ocorrencias/': () =>
+        pagina([
+          ocorrencia({
+            id: 'o-ag',
+            nome: 'Condomínio',
+            valor_centavos: 50000,
+            vencimento: '2026-11-30',
+            status: 'agendada',
+            paga_em: '2026-11-29',
+            transacao: 't-ag',
+          }),
+        ]),
+      'GET /api/v1/recorrencias/': () => pagina([]),
+      'GET /api/v1/contas/': () => pagina(CONTAS),
+      'GET /api/v1/categorias/': () => pagina(CATEGORIAS),
+    });
+    renderizarRotas([{ path: '/contas', element: <ContasDoMes /> }], {
+      inicial: '/contas',
+      auth: authFalsa({ estado: 'autenticado' }),
+    });
+    expect(await screen.findByText('100% pago')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: /Pagas/ }));
+    expect(await screen.findByText(/agendado 29\/11/)).toBeInTheDocument();
+  });
 });

@@ -51,6 +51,24 @@ describe('Lançamento rápido', () => {
     expect(localStorage.getItem('financeiro.ultima-conta')).toBe('conta-cc');
   });
 
+  it('com data futura, avisa que ficou agendado (entra no saldo no dia)', async () => {
+    apiFalsa({
+      'GET /api/v1/contas/': () => pagina(CONTAS),
+      'GET /api/v1/categorias/': () => pagina(CATEGORIAS),
+      'POST /api/v1/transacoes/': ({ corpo }) =>
+        transacao({ id: 'nova', ...(corpo as object), agendada: true }),
+    });
+    abrir();
+    await userEvent.type(await screen.findByLabelText('Valor'), '500');
+    const data = screen.getByLabelText('Data');
+    await userEvent.clear(data);
+    await userEvent.type(data, '2026-12-05');
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar gasto' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /Gasto de R\$\s500,00 agendado para 5 dez: entra no saldo nesse dia\./,
+    );
+  });
+
   it('"Desfazer" apaga o lançamento recém-criado', async () => {
     const { de } = api();
     abrir();

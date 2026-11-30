@@ -18,6 +18,9 @@ export type Recorrencia = Esquemas['Recorrencia'];
 export type Ocorrencia = Esquemas['Ocorrencia'];
 export type Resumo = Esquemas['Resumo'];
 export type EvolucaoMes = Esquemas['EvolucaoMes'];
+export type FimDoMes = Esquemas['FimDoMes'];
+export type DetalhamentoFimDoMes = Esquemas['DetalhamentoFimDoMes'];
+export type Fatura = Esquemas['Fatura'];
 
 /** Listas pequenas (contas, categorias, recorrências) vêm numa página só. */
 const PAGINA_GRANDE = 200;
@@ -61,6 +64,9 @@ export const chaves = {
   ocorrenciasDoMes: (mes: Mes) => ['ocorrencias', mes] as const,
   dashboard: ['dashboard'] as const,
   resumo: (mes: Mes) => ['dashboard', 'resumo', mes] as const,
+  fimDoMes: (mes: Mes) => ['dashboard', 'fim-do-mes', mes] as const,
+  /** Fica sob "contas": muda junto com o saldo do cartão. */
+  fatura: (conta: string) => ['contas', conta, 'fatura'] as const,
   evolucao: (ate: Mes) => ['dashboard', 'evolucao', ate] as const,
 };
 
@@ -176,6 +182,30 @@ export const consultas = {
       queryFn: async ({ signal }) =>
         exigir(await api.GET('/api/v1/dashboard/resumo/', { params: { query: { mes } }, signal })),
       placeholderData: keepPreviousData,
+    }),
+
+  /** O que entrou no cálculo do fim do mês (abre ao tocar no card). */
+  fimDoMes: (mes: Mes) =>
+    queryOptions({
+      queryKey: chaves.fimDoMes(mes),
+      queryFn: async ({ signal }) =>
+        exigir(
+          await api.GET('/api/v1/dashboard/fim-do-mes/', { params: { query: { mes } }, signal }),
+        ),
+    }),
+
+  /** A próxima fatura do cartão (null se não há). */
+  fatura: (conta: string) =>
+    queryOptions({
+      queryKey: chaves.fatura(conta),
+      queryFn: async ({ signal }) => {
+        const resposta = await api.GET('/api/v1/contas/{id}/fatura/', {
+          params: { path: { id: conta } },
+          signal,
+        });
+        if (resposta.response.status === 204) return null;
+        return exigir(resposta);
+      },
     }),
 
   evolucao: (ate: Mes) =>

@@ -3,7 +3,10 @@ import type { Ocorrencia } from '@/api/consultas';
 import { somarCentavos } from './dinheiro';
 import { percentualInteiro } from './graficos';
 
-export const ehPaga = (o: Pick<Ocorrencia, 'status'>) => o.status === 'paga';
+/** Quitada: paga, ou agendada (quitada por um lançamento com data futura). */
+export const ehPaga = (o: Pick<Ocorrencia, 'status'>) =>
+  o.status === 'paga' || o.status === 'agendada';
+export const ehAgendada = (o: Pick<Ocorrencia, 'status'>) => o.status === 'agendada';
 export const ehAtrasada = (o: Pick<Ocorrencia, 'status'>) => o.status === 'atrasada';
 
 export type ResumoContasDoMes = {

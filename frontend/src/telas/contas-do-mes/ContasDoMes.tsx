@@ -14,7 +14,7 @@ import { useMes } from '@/estado/useMes';
 import { diaMes, diasEntre, hojeISO, prazoVencimento } from '@/lib/datas';
 import { formatarCentavos } from '@/lib/dinheiro';
 import { nomeDoMes, partesDoMes } from '@/lib/mes';
-import { ehAtrasada, ehPaga, resumirContasDoMes } from '@/lib/ocorrencias';
+import { ehAgendada, ehAtrasada, ehPaga, resumirContasDoMes } from '@/lib/ocorrencias';
 import { BarraProgresso } from '@/ui/BarraProgresso';
 import { Botao, BotaoIcone } from '@/ui/Botao';
 import { Cabecalho } from '@/ui/Cabecalho';
@@ -260,9 +260,8 @@ function Marcador({
 
 function subtitulo(o: Ocorrencia): { texto: string; urgente: boolean } {
   if (ehPaga(o)) {
-    const quando = o.paga_em
-      ? `${o.tipo === 'receita' ? 'recebido' : 'pago'} ${diaMes(o.paga_em)}`
-      : 'pago';
+    const verbo = ehAgendada(o) ? 'agendado' : o.tipo === 'receita' ? 'recebido' : 'pago';
+    const quando = o.paga_em ? `${verbo} ${diaMes(o.paga_em)}` : verbo;
     const origem = o.transacao
       ? o.casamento_automatico
         ? ' · encontrado no extrato'

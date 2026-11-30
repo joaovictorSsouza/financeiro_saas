@@ -33,7 +33,7 @@ describe('Minhas contas', () => {
     expect(screen.getAllByText(/^R\$\s4\.820,35$/)).toHaveLength(2); // saldo hoje + Itaú
   });
 
-  it('cria um cartão: a fatura informada vira saldo negativo', async () => {
+  it('cria um cartão: a fatura informada vira saldo negativo, com os dias da fatura', async () => {
     const { de } = api();
     abrir();
     await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }));
@@ -42,6 +42,8 @@ describe('Minhas contas', () => {
     expect(within(painel).getByLabelText('Nome')).toHaveValue('Cartão de crédito');
     await userEvent.type(within(painel).getByLabelText('Fatura em aberto'), '1450');
     await userEvent.type(within(painel).getByLabelText('Limite (opcional)'), '6000');
+    await userEvent.type(within(painel).getByLabelText('Fecha no dia'), '5');
+    await userEvent.type(within(painel).getByLabelText('Vence no dia'), '15');
     await userEvent.click(within(painel).getByRole('button', { name: 'Adicionar conta' }));
 
     await waitFor(() => expect(de('POST /api/v1/contas/')).toHaveLength(1));
@@ -51,8 +53,66 @@ describe('Minhas contas', () => {
       instituicao: '',
       saldo_centavos: -145000,
       limite_centavos: 600000,
+      dia_fechamento: 5,
+      dia_vencimento: 15,
     });
     expect(await screen.findByText('Conta adicionada.')).toBeInTheDocument();
+  });
+
+  it('dias da fatura: os dois juntos e de 1 a 31', async () => {
+    const { de } = api();
+    abrir();
+    await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }));
+    const painel = await screen.findByRole('dialog', { name: 'Nova conta' });
+    await userEvent.selectOptions(within(painel).getByLabelText('Tipo'), 'cartao_credito');
+    await userEvent.type(within(painel).getByLabelText('Vence no dia'), '15');
+    await userEvent.click(within(painel).getByRole('button', { name: 'Adicionar conta' }));
+    expect(await within(painel).findByText(/fechamento e o vencimento juntos/)).toBeInTheDocument();
+    await userEvent.type(within(painel).getByLabelText('Fecha no dia'), '40');
+    await userEvent.click(within(painel).getByRole('button', { name: 'Adicionar conta' }));
+    expect(await within(painel).findByText('Use dias de 1 a 31.')).toBeInTheDocument();
+    expect(de('POST /api/v1/contas/')).toHaveLength(0);
+  });
+
+  it('pagar a fatura do cartão: escolhe a origem e a data (futura vira agendada)', async () => {
+    const { de } = apiFalsa({
+      'GET /api/v1/contas/': () => pagina(CONTAS),
+      'GET /api/v1/contas/:id/fatura/': () => ({
+        conta: 'conta-cartao',
+        fechamento: '2026-12-05',
+        vencimento: '2026-12-15',
+        valor_centavos: 98000,
+        fechada: false,
+        dias_configurados: true,
+      }),
+      'POST /api/v1/transferencias/': ({ corpo }) => {
+        const { data } = corpo as { data: string };
+        return { saida: { data }, entrada: { data } };
+      },
+    });
+    abrir();
+    await userEvent.click(await screen.findByRole('button', { name: /Nubank/ }));
+    const edicao = await screen.findByRole('dialog', { name: 'Editar conta' });
+    await userEvent.click(within(edicao).getByRole('button', { name: 'Pagar fatura' }));
+    const painel = await screen.findByRole('dialog', { name: 'Pagar fatura' });
+    expect(await within(painel).findByText(/vence em 15 dez: R\$\s980,00/)).toBeInTheDocument();
+    expect(within(painel).getByLabelText('Pagar com')).toHaveValue('conta-cc');
+    expect(within(painel).getByLabelText('Valor')).toHaveValue('980,00');
+    const data = within(painel).getByLabelText('Data');
+    await userEvent.clear(data);
+    await userEvent.type(data, '2026-12-10');
+    await userEvent.click(within(painel).getByRole('button', { name: 'Agendar pagamento' }));
+
+    await waitFor(() => expect(de('POST /api/v1/transferencias/')).toHaveLength(1));
+    expect(de('POST /api/v1/transferencias/')[0]!.corpo).toEqual({
+      origem: 'conta-cc',
+      destino: 'conta-cartao',
+      valor_centavos: 98000,
+      data: '2026-12-10',
+    });
+    expect(
+      await screen.findByText(/Pagamento de R\$\s980,00 agendado para 10 dez\./),
+    ).toBeInTheDocument();
   });
 
   it('conta corrente aceita saldo inicial negativo', async () => {

@@ -86,6 +86,16 @@ export function useApagarTransacao() {
   });
 }
 
+/** Transferência entre contas próprias (ex.: pagar a fatura: o destino é o cartão). */
+export function useTransferir() {
+  const cliente = useQueryClient();
+  return useMutation({
+    mutationFn: async (dados: Esquemas['TransferenciaRequest']) =>
+      exigir(await api.POST('/api/v1/transferencias/', { body: dados })),
+    onSuccess: (criada) => invalidarAposTransacao(cliente, [criada.saida.data]),
+  });
+}
+
 export function useCriarRegra() {
   const cliente = useQueryClient();
   return useMutation({

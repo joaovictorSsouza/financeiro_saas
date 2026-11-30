@@ -19,6 +19,7 @@ import {
   Linha,
   SelecaoLinha,
 } from '@/ui/Formulario';
+import { cx } from '@/ui/classes';
 import { Segmentado } from '@/ui/Segmentado';
 
 import { useOferecerRegra } from './useTrocarCategoria';
@@ -35,7 +36,9 @@ type Patch = Esquemas['PatchedTransacaoRequest'];
 /**
  * Edição de uma transação. Só os campos alterados vão no PATCH: assim a categoria só vira
  * "definida manualmente" quando o usuário realmente a troca. Numa parte de divisão, só
- * categoria, descrição e observação são editáveis (regra da API).
+ * categoria, descrição e observação são editáveis (regra da API). Numa perna de
+ * transferência (ex.: pagamento de fatura), tipo, categoria e "ignorar" são fixos; valor e
+ * data valem para as duas pernas, e apagar remove as duas.
  */
 export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Props) {
   const editar = useEditarTransacao();
@@ -43,6 +46,8 @@ export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Prop
   const avisar = useAvisar();
   const oferecerRegra = useOferecerRegra(mapa);
   const parte = Boolean(t.transacao_pai);
+  const transferencia = Boolean(t.transferencia);
+  const outraConta = contas.find((c) => c.id === t.transferencia_conta)?.nome;
 
   const [tipo, setTipo] = useState(t.tipo);
   const [valor, setValor] = useState<number | null>(t.valor_centavos);
@@ -71,13 +76,14 @@ export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Prop
   const mudancas = (): Patch => {
     const p: Patch = {};
     if (descricao.trim() !== t.descricao) p.descricao = descricao.trim();
-    if (categoria !== (t.categoria ?? null)) p.categoria = categoria;
+    if (!transferencia && categoria !== (t.categoria ?? null)) p.categoria = categoria;
     if (observacao !== (t.observacao ?? '')) p.observacao = observacao;
     if (parte) return p;
-    if (tipo !== t.tipo) p.tipo = tipo;
     if (valor !== null && valor !== t.valor_centavos) p.valor_centavos = valor;
     if (data !== t.data) p.data = data;
     if (conta !== t.conta) p.conta = conta;
+    if (transferencia) return p;
+    if (tipo !== t.tipo) p.tipo = tipo;
     if (ignorada !== Boolean(t.ignorada)) p.ignorada = ignorada;
     return p;
   };
@@ -105,7 +111,7 @@ export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Prop
     try {
       await apagar.mutateAsync(t.id);
       aoConcluir();
-      avisar({ mensagem: 'Transação apagada.' });
+      avisar({ mensagem: transferencia ? 'Transferência apagada.' : 'Transação apagada.' });
     } catch (e) {
       setErro(mensagemAmigavel(e));
     }
@@ -126,7 +132,14 @@ export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Prop
           observação.
         </p>
       )}
-      {!parte && (
+      {transferencia && (
+        <p className="rounded-campo bg-elevado px-4 py-3 text-xs text-secundario">
+          {t.tipo === 'saida' ? 'Transferência para' : 'Transferência de'}{' '}
+          {outraConta ?? 'outra conta'}. Valor e data mudam nas duas contas, e apagar remove as
+          duas. Não conta como despesa nem como receita.
+        </p>
+      )}
+      {!parte && !transferencia && (
         <Segmentado
           rotulo="Tipo"
           fundo="fundo"
@@ -154,7 +167,7 @@ export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Prop
             />
           )}
         </Linha>
-        <div className="py-1">
+        <div className={cx('py-1', transferencia && 'hidden')}>
           <button
             type="button"
             onClick={() => setSeletorAberto(true)}
@@ -215,7 +228,7 @@ export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Prop
         </Linha>
       </GrupoCampos>
 
-      {!parte && (
+      {!parte && !transferencia && (
         <GrupoCampos>
           <Interruptor
             ligado={ignorada}
@@ -242,7 +255,11 @@ export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Prop
           carregando={apagar.isPending}
           onClick={() => void confirmarExclusao()}
         >
-          {confirmarApagar ? 'Toque de novo para apagar' : 'Apagar transação'}
+          {confirmarApagar
+            ? 'Toque de novo para apagar'
+            : transferencia
+              ? 'Apagar a transferência'
+              : 'Apagar transação'}
         </Botao>
       )}
 

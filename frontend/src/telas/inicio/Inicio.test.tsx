@@ -1,7 +1,9 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
+import type { FimDoMes } from '@/api/consultas';
 import { apiFalsa, pagina } from '@/test/apiFalsa';
-import { CATEGORIAS, ocorrencia, resumo } from '@/test/fixtures';
+import { CATEGORIAS, CONTAS, detalhamento, ocorrencia, resumo } from '@/test/fixtures';
 import { authFalsa, renderizarRotas } from '@/test/utils';
 
 import { Inicio } from './Inicio';
@@ -13,8 +15,70 @@ const EVOLUCAO = ['06', '07', '08', '09', '10', '11'].map((m, i) => ({
   resultado: 0,
 }));
 
-function abrir(dadosResumo = resumo()) {
+const FIM_DO_MES: FimDoMes = {
+  detalhamento: detalhamento({ atrasadas_contas: 8000, saldo_fim: 290735 - 8000 }),
+  agendadas: [
+    {
+      transacao: 't-ag',
+      data: '2026-11-29',
+      descricao: 'Mercado',
+      valor_centavos: 25000,
+      tipo: 'saida',
+      conta: 'conta-cc',
+      ignorada: false,
+      transferencia: false,
+    },
+  ],
+  ocorrencias: [
+    {
+      ocorrencia: 'oc-agua',
+      nome: 'Água',
+      tipo: 'conta',
+      mes_referencia: '2026-10-01',
+      vencimento: '2026-10-12',
+      valor_centavos: 8000,
+      atrasada_de_mes_anterior: true,
+    },
+    {
+      ocorrencia: 'oc-luz',
+      nome: 'Luz',
+      tipo: 'conta',
+      mes_referencia: '2026-11-01',
+      vencimento: '2026-11-30',
+      valor_centavos: 15000,
+      atrasada_de_mes_anterior: false,
+    },
+  ],
+  faturas: [
+    {
+      conta: 'conta-cartao',
+      nome: 'Nubank',
+      fechamento: '2026-11-18',
+      vencimento: '2026-11-28',
+      valor_centavos: 145000,
+      fechada: true,
+      dias_configurados: true,
+    },
+  ],
+};
+
+function abrir(dadosResumo = resumo(), mes?: string) {
+  if (mes) sessionStorage.setItem('financeiro.mes', mes);
   const api = apiFalsa({
+    'GET /api/v1/dashboard/fim-do-mes/': () => FIM_DO_MES,
+    'GET /api/v1/contas/': () => pagina(CONTAS),
+    'GET /api/v1/contas/:id/fatura/': () => ({
+      conta: 'conta-cartao',
+      fechamento: '2026-11-18',
+      vencimento: '2026-11-28',
+      valor_centavos: 145000,
+      fechada: true,
+      dias_configurados: true,
+    }),
+    'POST /api/v1/transferencias/': ({ corpo }) => {
+      const { data } = corpo as { data: string };
+      return { saida: { data }, entrada: { data } };
+    },
     'GET /api/v1/me/': () => ({ id: 'u', email: 'eu@exemplo.com', nome: 'Ana Souza' }),
     'GET /api/v1/dashboard/resumo/': () => dadosResumo,
     'GET /api/v1/dashboard/evolucao/': () => EVOLUCAO,
@@ -34,14 +98,21 @@ function abrir(dadosResumo = resumo()) {
 }
 
 describe('Dashboard', () => {
-  it('mostra o saldo previsto em destaque, com saldo hoje, contas e fatura', async () => {
+  it('card principal: quanto vou ter no fim do mês, com o detalhamento', async () => {
     const { de } = abrir();
-    const destaque = await screen.findByRole('region', { name: 'Saldo previsto no fim do mês' });
-    expect(within(destaque).getByText(/^R\$\s3\.070,35$/)).toBeInTheDocument();
-    expect(within(destaque).getByText('2 contas a pagar')).toBeInTheDocument();
-    expect(within(destaque).getByText(/^R\$\s4\.820,35$/)).toBeInTheDocument();
-    expect(within(destaque).getByText(/^−\sR\$\s300$/)).toBeInTheDocument();
-    expect(within(destaque).getByText(/^−\sR\$\s1\.450$/)).toBeInTheDocument();
+    const card = await screen.findByRole('region', { name: 'Quanto vou ter no fim de novembro' });
+    expect(within(card).getAllByText(/^R\$\s2\.907,35$/)).toHaveLength(2); // valor e "sobra"
+    expect(within(card).getByText(/Hoje:\sR\$\s4\.820,35/)).toBeInTheDocument();
+    expect(within(card).getByText(/R\$\s1\.750 a pagar/)).toBeInTheDocument();
+    const detalhe = within(card).getByLabelText('Detalhamento');
+    const linha = (rotulo: string) => within(detalhe).getByText(rotulo).closest('div')!;
+    expect(linha('Saldo no início do mês (previsto)')).toHaveTextContent(/R\$\s4\.010,35/);
+    expect(linha('Receitas do mês')).toHaveTextContent(/\+\sR\$\s2\.500,00/);
+    expect(linha('Contas e gastos do mês')).toHaveTextContent(/−\sR\$\s2\.153,00/);
+    expect(linha('Faturas do cartão')).toHaveTextContent(/−\sR\$\s1\.450,00/);
+    expect(linha('Sobra no fim do mês')).toHaveTextContent(/R\$\s2\.907,35/);
+    expect(within(detalhe).queryByText(/atrasadas/)).not.toBeInTheDocument();
+    expect(de('GET /api/v1/ocorrencias/')).toHaveLength(0); // o selo vem do resumo
     expect(de('GET /api/v1/dashboard/resumo/')[0]!.query.get('mes')).toBe('2026-11');
     expect(de('GET /api/v1/dashboard/evolucao/')[0]!.query.get('ate')).toBe('2026-11');
     expect(screen.getByText('Bom dia, Ana')).toBeInTheDocument();
@@ -162,9 +233,94 @@ describe('Dashboard', () => {
     );
   });
 
-  it('em mês passado mostra o resultado do mês', async () => {
-    abrir(resumo({ saldo_previsto_fim_mes: null, receitas_mes: 100000, despesas_mes: 40000 }));
-    const destaque = await screen.findByRole('region', { name: 'Resultado do mês' });
-    expect(within(destaque).getByText(/^\+\sR\$\s600,00$/)).toBeInTheDocument();
+  it('"Tudo pago" só quando não há nada a pagar até o fim do mês', async () => {
+    abrir(resumo({ fim_do_mes: detalhamento({ a_pagar: 0 }) }));
+    const card = await screen.findByRole('region', { name: 'Quanto vou ter no fim de novembro' });
+    expect(within(card).getByText('Tudo pago')).toBeInTheDocument();
+  });
+
+  it('atrasadas de meses anteriores aparecem destacadas no detalhamento', async () => {
+    abrir(
+      resumo({
+        fim_do_mes: detalhamento({
+          atrasadas_contas: 15000,
+          atrasadas_receitas: 40000,
+          saldo_fim: 290735 - 15000 + 40000,
+        }),
+      }),
+    );
+    const detalhe = await screen.findByLabelText('Detalhamento');
+    expect(
+      within(detalhe).getByText('Contas atrasadas de meses anteriores').closest('div'),
+    ).toHaveTextContent(/−\sR\$\s150,00/);
+    expect(
+      within(detalhe).getByText('Receitas atrasadas de meses anteriores').closest('div'),
+    ).toHaveTextContent(/\+\sR\$\s400,00/);
+  });
+
+  it('em mês passado mostra o saldo real no fim do mês', async () => {
+    abrir(
+      resumo({
+        mes: '2026-10-01',
+        saldo_previsto_fim_mes: 360000,
+        fim_do_mes: detalhamento({
+          mes: '2026-10-01',
+          tipo: 'real',
+          saldo_fim: 360000,
+          a_pagar: 0,
+        }),
+      }),
+      '2026-10',
+    );
+    const card = await screen.findByRole('region', { name: 'Quanto sobrou no fim de outubro' });
+    expect(within(card).getByText('Saldo real')).toBeInTheDocument();
+    expect(within(card).queryByText(/Hoje:/)).not.toBeInTheDocument();
+    expect(within(card).getByText('Saldo no fim do mês')).toBeInTheDocument();
+  });
+
+  it('um toque abre o que entrou no cálculo, com "Pagar" na fatura', async () => {
+    const { de } = abrir();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Quanto vou ter no fim de novembro.*cálculo/ }),
+    );
+    const atrasadas = await screen.findByRole('region', { name: 'Atrasadas de meses anteriores' });
+    expect(within(atrasadas).getByText('Água')).toBeInTheDocument();
+    // O total da seção e o item.
+    expect(within(atrasadas).getAllByText(/−\sR\$\s80,00/)).toHaveLength(2);
+    expect(
+      within(screen.getByRole('region', { name: 'Lançamentos agendados' })).getByText('Mercado'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Contas e receitas previstas' })).getByText('Luz'),
+    ).toBeInTheDocument();
+    const faturas = screen.getByRole('region', { name: 'Faturas do cartão' });
+    expect(within(faturas).getByText('vence 28 nov')).toBeInTheDocument();
+    expect(de('GET /api/v1/dashboard/fim-do-mes/')[0]!.query.get('mes')).toBe('2026-11');
+
+    await userEvent.click(within(faturas).getByRole('button', { name: 'Pagar' }));
+    expect(await screen.findByText(/vence em 28 nov: R\$\s1\.450,00/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Pagar fatura' }));
+    await waitFor(() => expect(de('POST /api/v1/transferencias/')).toHaveLength(1));
+    expect(de('POST /api/v1/transferencias/')[0]!.corpo).toEqual({
+      origem: 'conta-cc',
+      destino: 'conta-cartao',
+      valor_centavos: 145000,
+      data: '2026-11-27',
+    });
+  });
+
+  it('a faixa mostra o fim dos próximos 3 meses e leva ao mês', async () => {
+    const { de } = abrir();
+    const faixa = await screen.findByRole('region', { name: 'Próximos meses' });
+    const botoes = within(faixa).getAllByRole('button');
+    expect(botoes.map((b) => b.getAttribute('aria-label'))).toEqual([
+      expect.stringMatching(/^Fim de dezembro: R\$\s5\.120,35$/),
+      expect.stringMatching(/^Fim de janeiro: R\$\s4\.010,00$/),
+      expect.stringMatching(/^Fim de fevereiro: R\$\s3\.805,00$/),
+    ]);
+    await userEvent.click(botoes[0]!);
+    await waitFor(() =>
+      expect(de('GET /api/v1/dashboard/resumo/').at(-1)!.query.get('mes')).toBe('2026-12'),
+    );
   });
 });

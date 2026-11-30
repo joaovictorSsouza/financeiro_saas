@@ -83,8 +83,10 @@ export function invalidarAposTransacao(
     id ? cliente.invalidateQueries({ queryKey: chaves.transacao(id) }) : null,
     // O saldo das contas muda.
     cliente.invalidateQueries({ queryKey: chaves.contas }),
-    // Todo resumo mostra o saldo de hoje e as próximas contas: vale para qualquer mês.
+    // Todo resumo mostra o saldo de hoje e as próximas contas, e o fim de qualquer mês
+    // futuro acumula os anteriores: vale para todos os meses.
     cliente.invalidateQueries({ queryKey: ['dashboard', 'resumo'] }),
+    cliente.invalidateQueries({ queryKey: ['dashboard', 'fim-do-mes'] }),
     cliente.invalidateQueries({
       queryKey: ['dashboard', 'evolucao'],
       predicate: (q) => evolucaoIncluiAlgum(q.queryKey[2] as Mes, meses),
@@ -101,6 +103,7 @@ export function invalidarAposOcorrencia(cliente: QueryClient, mes: Mes): Promise
   return Promise.all([
     cliente.invalidateQueries({ queryKey: chaves.ocorrenciasDoMes(mes) }),
     cliente.invalidateQueries({ queryKey: ['dashboard', 'resumo'] }),
+    cliente.invalidateQueries({ queryKey: ['dashboard', 'fim-do-mes'] }),
   ]);
 }
 
