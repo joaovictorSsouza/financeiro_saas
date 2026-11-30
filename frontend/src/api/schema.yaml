@@ -1,0 +1,3690 @@
+openapi: 3.0.3
+info:
+  title: Financeiro API
+  version: 1.0.0
+  description: API do app de controle financeiro pessoal.
+paths:
+  /api/v1/auth/login/:
+    post:
+      operationId: auth_login_create
+      description: Autentica por e-mail e senha e devolve access e refresh.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tokens'
+          description: ''
+  /api/v1/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      description: Invalida (blacklist) o refresh token informado.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/refresh/:
+    post:
+      operationId: auth_refresh_create
+      description: |-
+        Takes a refresh type JSON web token and returns an access type JSON web
+        token if the refresh token is valid.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRefreshRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefresh'
+          description: ''
+  /api/v1/auth/registro/:
+    post:
+      operationId: auth_registro_create
+      description: Cria uma conta a partir de um código de convite válido e já devolve
+        os tokens.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistroRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistroResposta'
+          description: ''
+  /api/v1/bancos/conexoes/:
+    get:
+      operationId: bancos_conexoes_list
+      description: Bancos conectados (itens da Pluggy) do usuário.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      tags:
+      - bancos
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedConexaoList'
+          description: ''
+    post:
+      operationId: bancos_conexoes_create
+      description: |-
+        Vincula um item da Pluggy (o `item.id` do widget) e enfileira a 1ª sincronização.
+        Item de outro usuário → 409.
+      tags:
+      - bancos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VincularRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConexaoDetalhe'
+          description: ''
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConexaoDetalhe'
+          description: ''
+  /api/v1/bancos/conexoes/{id}/:
+    get:
+      operationId: bancos_conexoes_retrieve
+      description: Bancos conectados (itens da Pluggy) do usuário.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este conexão Pluggy.
+        required: true
+      tags:
+      - bancos
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConexaoDetalhe'
+          description: ''
+    delete:
+      operationId: bancos_conexoes_destroy
+      description: Remove o item na Pluggy e a conexão.
+      parameters:
+      - in: query
+        name: apagar_dados
+        schema:
+          type: boolean
+        description: true apaga as contas e transações importadas; senão elas viram
+          contas manuais.
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este conexão Pluggy.
+        required: true
+      tags:
+      - bancos
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/bancos/conexoes/{id}/sincronizar/:
+    post:
+      operationId: bancos_conexoes_sincronizar_create
+      description: |-
+        Relê os dados da conexão na Pluggy em segundo plano (no máximo 1 vez a cada 10 min).
+        Itens do Meu Pluggy não aceitam atualização forçada no banco: o Meu Pluggy atualiza
+        a cada 24 h; isto só traz o que a Pluggy já tem.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este conexão Pluggy.
+        required: true
+      tags:
+      - bancos
+      security:
+      - jwtAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultadoSincronizacao'
+          description: ''
+  /api/v1/bancos/connect-token/:
+    post:
+      operationId: bancos_connect_token_create
+      description: |-
+        Gera o connect token do Pluggy Connect para o usuário logado (`clientUserId` = id do
+        usuário; com `API_URL_PUBLICA` https, inclui a URL do webhook).
+      tags:
+      - bancos
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectToken'
+          description: ''
+  /api/v1/bancos/mapeamentos-categoria/:
+    get:
+      operationId: bancos_mapeamentos_categoria_list
+      description: |-
+        Categorias da Pluggy → suas categorias. Os padrões são criados na sincronização; ao
+        trocar, as transações importadas daquela categoria (sem categoria manual) são
+        recategorizadas.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      tags:
+      - bancos
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedMapeamentoCategoriaList'
+          description: ''
+  /api/v1/bancos/mapeamentos-categoria/{id}/:
+    get:
+      operationId: bancos_mapeamentos_categoria_retrieve
+      description: |-
+        Categorias da Pluggy → suas categorias. Os padrões são criados na sincronização; ao
+        trocar, as transações importadas daquela categoria (sem categoria manual) são
+        recategorizadas.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este mapeamento de categoria Pluggy.
+        required: true
+      tags:
+      - bancos
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MapeamentoCategoria'
+          description: ''
+    put:
+      operationId: bancos_mapeamentos_categoria_update
+      description: |-
+        Categorias da Pluggy → suas categorias. Os padrões são criados na sincronização; ao
+        trocar, as transações importadas daquela categoria (sem categoria manual) são
+        recategorizadas.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este mapeamento de categoria Pluggy.
+        required: true
+      tags:
+      - bancos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MapeamentoCategoriaRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MapeamentoCategoria'
+          description: ''
+    patch:
+      operationId: bancos_mapeamentos_categoria_partial_update
+      description: |-
+        Categorias da Pluggy → suas categorias. Os padrões são criados na sincronização; ao
+        trocar, as transações importadas daquela categoria (sem categoria manual) são
+        recategorizadas.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este mapeamento de categoria Pluggy.
+        required: true
+      tags:
+      - bancos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedMapeamentoCategoriaRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MapeamentoCategoria'
+          description: ''
+  /api/v1/categorias/:
+    get:
+      operationId: categorias_list
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: query
+        name: ativa
+        schema:
+          type: boolean
+      - in: query
+        name: categoria_pai
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      - in: query
+        name: raiz
+        schema:
+          type: boolean
+        description: Só categorias raiz
+      - in: query
+        name: tipo
+        schema:
+          type: string
+          enum:
+          - gasto
+          - receita
+        description: |-
+          * `gasto` - Gasto
+          * `receita` - Receita
+      tags:
+      - categorias
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCategoriaList'
+          description: ''
+    post:
+      operationId: categorias_create
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      tags:
+      - categorias
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoriaRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Categoria'
+          description: ''
+  /api/v1/categorias/{id}/:
+    get:
+      operationId: categorias_retrieve
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este categoria.
+        required: true
+      tags:
+      - categorias
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Categoria'
+          description: ''
+    put:
+      operationId: categorias_update
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este categoria.
+        required: true
+      tags:
+      - categorias
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoriaRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Categoria'
+          description: ''
+    patch:
+      operationId: categorias_partial_update
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este categoria.
+        required: true
+      tags:
+      - categorias
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCategoriaRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Categoria'
+          description: ''
+    delete:
+      operationId: categorias_destroy
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este categoria.
+        required: true
+      tags:
+      - categorias
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/contas/:
+    get:
+      operationId: contas_list
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: query
+        name: ativa
+        schema:
+          type: boolean
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      - in: query
+        name: tipo
+        schema:
+          type: string
+          enum:
+          - cartao_credito
+          - carteira
+          - corrente
+          - outro
+          - poupanca
+        description: |-
+          * `corrente` - Conta corrente
+          * `poupanca` - Poupança
+          * `cartao_credito` - Cartão de crédito
+          * `carteira` - Carteira
+          * `outro` - Outro
+      tags:
+      - contas
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedContaFinanceiraList'
+          description: ''
+    post:
+      operationId: contas_create
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      tags:
+      - contas
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContaFinanceiraRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContaFinanceira'
+          description: ''
+  /api/v1/contas/{id}/:
+    get:
+      operationId: contas_retrieve
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este conta financeira.
+        required: true
+      tags:
+      - contas
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContaFinanceira'
+          description: ''
+    put:
+      operationId: contas_update
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este conta financeira.
+        required: true
+      tags:
+      - contas
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContaFinanceiraRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContaFinanceira'
+          description: ''
+    patch:
+      operationId: contas_partial_update
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este conta financeira.
+        required: true
+      tags:
+      - contas
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedContaFinanceiraRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContaFinanceira'
+          description: ''
+    delete:
+      operationId: contas_destroy
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este conta financeira.
+        required: true
+      tags:
+      - contas
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/dashboard/evolucao/:
+    get:
+      operationId: dashboard_evolucao_list
+      description: Receitas e despesas dos últimos N meses (do mais antigo ao mais
+        recente).
+      parameters:
+      - in: query
+        name: ate
+        schema:
+          type: string
+        description: 'Último mês, AAAA-MM (padrão: atual)'
+      - in: query
+        name: meses
+        schema:
+          type: integer
+        description: '1 a 24 (padrão: 6)'
+      tags:
+      - dashboard
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvolucaoMes'
+          description: ''
+  /api/v1/dashboard/resumo/:
+    get:
+      operationId: dashboard_resumo_retrieve
+      description: |-
+        Resumo do mês. Valores em centavos. `saldo_previsto_fim_mes` é nulo para meses
+        passados; `proximas_contas` é sempre relativo a hoje (próximos 7 dias).
+      parameters:
+      - in: query
+        name: mes
+        schema:
+          type: string
+        description: 'AAAA-MM (padrão: mês atual)'
+      tags:
+      - dashboard
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resumo'
+          description: ''
+  /api/v1/me/:
+    get:
+      operationId: me_retrieve
+      description: GET/PATCH dos dados do usuário autenticado. O objeto é sempre `request.user`.
+      tags:
+      - conta
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: ''
+    patch:
+      operationId: me_partial_update
+      description: GET/PATCH dos dados do usuário autenticado. O objeto é sempre `request.user`.
+      tags:
+      - conta
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedMeRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: ''
+  /api/v1/ocorrencias/:
+    get:
+      operationId: ocorrencias_list
+      description: |-
+        Ocorrências do mês (`?mes=AAAA-MM`, padrão: o atual). A listagem sempre gera as
+        ocorrências que faltam no mês (idempotente). O status "atrasada" é calculado.
+      parameters:
+      - in: query
+        name: mes
+        schema:
+          type: string
+        description: 'Mês no formato AAAA-MM (padrão: atual)'
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      - in: query
+        name: recorrencia
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - atrasada
+          - paga
+          - prevista
+        description: |-
+          * `prevista` - Prevista
+          * `paga` - Paga
+          * `atrasada` - Atrasada
+      - in: query
+        name: tipo
+        schema:
+          type: string
+          enum:
+          - conta
+          - receita
+        description: |-
+          * `conta` - Conta a pagar
+          * `receita` - Receita
+      tags:
+      - ocorrencias
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOcorrenciaList'
+          description: ''
+  /api/v1/ocorrencias/{id}/:
+    get:
+      operationId: ocorrencias_retrieve
+      description: |-
+        Ocorrências do mês (`?mes=AAAA-MM`, padrão: o atual). A listagem sempre gera as
+        ocorrências que faltam no mês (idempotente). O status "atrasada" é calculado.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este ocorrência.
+        required: true
+      tags:
+      - ocorrencias
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ocorrencia'
+          description: ''
+  /api/v1/ocorrencias/{id}/desmarcar/:
+    post:
+      operationId: ocorrencias_desmarcar_create
+      description: Volta para prevista. Essa ocorrência deixa de ser casada automaticamente.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este ocorrência.
+        required: true
+      tags:
+      - ocorrencias
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ocorrencia'
+          description: ''
+  /api/v1/ocorrencias/{id}/marcar-paga/:
+    post:
+      operationId: ocorrencias_marcar_paga_create
+      description: 'Marca como paga (ou recebida). Opcional: `transacao` que quitou
+        e `paga_em`.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este ocorrência.
+        required: true
+      tags:
+      - ocorrencias
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarcarPagaRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ocorrencia'
+          description: ''
+  /api/v1/orcamentos/:
+    get:
+      operationId: orcamentos_list
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: query
+        name: categoria
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: mes
+        schema:
+          type: string
+        description: Mês (AAAA-MM)
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      tags:
+      - orcamentos
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOrcamentoList'
+          description: ''
+    post:
+      operationId: orcamentos_create
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      tags:
+      - orcamentos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrcamentoRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Orcamento'
+          description: ''
+  /api/v1/orcamentos/{id}/:
+    get:
+      operationId: orcamentos_retrieve
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este orçamento.
+        required: true
+      tags:
+      - orcamentos
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Orcamento'
+          description: ''
+    put:
+      operationId: orcamentos_update
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este orçamento.
+        required: true
+      tags:
+      - orcamentos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrcamentoRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Orcamento'
+          description: ''
+    patch:
+      operationId: orcamentos_partial_update
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este orçamento.
+        required: true
+      tags:
+      - orcamentos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOrcamentoRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Orcamento'
+          description: ''
+    delete:
+      operationId: orcamentos_destroy
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este orçamento.
+        required: true
+      tags:
+      - orcamentos
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/recorrencias/:
+    get:
+      operationId: recorrencias_list
+      description: |-
+        Contas e receitas fixas. Criar gera a ocorrência do mês atual; editar atualiza as
+        previstas do mês atual em diante; desativar ou definir fim apaga as previstas futuras.
+      parameters:
+      - in: query
+        name: ativa
+        schema:
+          type: boolean
+      - in: query
+        name: categoria
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      - in: query
+        name: tipo
+        schema:
+          type: string
+          enum:
+          - conta
+          - receita
+        description: |-
+          * `conta` - Conta a pagar
+          * `receita` - Receita
+      tags:
+      - recorrencias
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRecorrenciaList'
+          description: ''
+    post:
+      operationId: recorrencias_create
+      description: |-
+        Contas e receitas fixas. Criar gera a ocorrência do mês atual; editar atualiza as
+        previstas do mês atual em diante; desativar ou definir fim apaga as previstas futuras.
+      tags:
+      - recorrencias
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecorrenciaRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recorrencia'
+          description: ''
+  /api/v1/recorrencias/{id}/:
+    get:
+      operationId: recorrencias_retrieve
+      description: |-
+        Contas e receitas fixas. Criar gera a ocorrência do mês atual; editar atualiza as
+        previstas do mês atual em diante; desativar ou definir fim apaga as previstas futuras.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este recorrência.
+        required: true
+      tags:
+      - recorrencias
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recorrencia'
+          description: ''
+    put:
+      operationId: recorrencias_update
+      description: |-
+        Contas e receitas fixas. Criar gera a ocorrência do mês atual; editar atualiza as
+        previstas do mês atual em diante; desativar ou definir fim apaga as previstas futuras.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este recorrência.
+        required: true
+      tags:
+      - recorrencias
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecorrenciaRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recorrencia'
+          description: ''
+    patch:
+      operationId: recorrencias_partial_update
+      description: |-
+        Contas e receitas fixas. Criar gera a ocorrência do mês atual; editar atualiza as
+        previstas do mês atual em diante; desativar ou definir fim apaga as previstas futuras.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este recorrência.
+        required: true
+      tags:
+      - recorrencias
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedRecorrenciaRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recorrencia'
+          description: ''
+    delete:
+      operationId: recorrencias_destroy
+      description: |-
+        Contas e receitas fixas. Criar gera a ocorrência do mês atual; editar atualiza as
+        previstas do mês atual em diante; desativar ou definir fim apaga as previstas futuras.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este recorrência.
+        required: true
+      tags:
+      - recorrencias
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/regras/:
+    get:
+      operationId: regras_list
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: query
+        name: categoria
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: operador
+        schema:
+          type: string
+          enum:
+          - comeca_com
+          - contem
+          - igual
+        description: |-
+          * `contem` - Contém
+          * `comeca_com` - Começa com
+          * `igual` - Igual a
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      tags:
+      - regras
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRegraCategoriaList'
+          description: ''
+    post:
+      operationId: regras_create
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      tags:
+      - regras
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegraCategoriaRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegraCategoria'
+          description: ''
+  /api/v1/regras/{id}/:
+    get:
+      operationId: regras_retrieve
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este regra de categoria.
+        required: true
+      tags:
+      - regras
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegraCategoria'
+          description: ''
+    put:
+      operationId: regras_update
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este regra de categoria.
+        required: true
+      tags:
+      - regras
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegraCategoriaRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegraCategoria'
+          description: ''
+    patch:
+      operationId: regras_partial_update
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este regra de categoria.
+        required: true
+      tags:
+      - regras
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedRegraCategoriaRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegraCategoria'
+          description: ''
+    delete:
+      operationId: regras_destroy
+      description: |-
+        Queryset sempre do `request.user` e `usuario` gravado no servidor.
+        Recurso de outro usuário → 404. Defina `model` e `serializer_class`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este regra de categoria.
+        required: true
+      tags:
+      - regras
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/regras/aplicar/:
+    post:
+      operationId: regras_aplicar_create
+      description: Reaplica as regras em todas as transações sem categoria manual.
+      tags:
+      - regras
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultadoAplicarRegras'
+          description: ''
+  /api/v1/transacoes/:
+    get:
+      operationId: transacoes_list
+      description: |-
+        Transações. Por padrão a lista mostra as partes de uma divisão no lugar da
+        original (use `?incluir_divididas=true` para ver as originais também).
+      parameters:
+      - in: query
+        name: busca
+        schema:
+          type: string
+        description: Descrição ou valor
+      - in: query
+        name: categoria
+        schema:
+          type: string
+          format: uuid
+        description: Categoria (inclui subcategorias)
+      - in: query
+        name: conta
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: ignorada
+        schema:
+          type: boolean
+      - in: query
+        name: incluir_divididas
+        schema:
+          type: boolean
+        description: Incluir as originais divididas (por padrão só aparecem as partes)
+      - in: query
+        name: mes
+        schema:
+          type: string
+        description: Mês (AAAA-MM)
+      - in: query
+        name: origem
+        schema:
+          type: string
+          enum:
+          - banco
+          - manual
+        description: |-
+          * `manual` - Manual
+          * `banco` - Banco
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      - in: query
+        name: sem_categoria
+        schema:
+          type: boolean
+      - in: query
+        name: tipo
+        schema:
+          type: string
+          enum:
+          - entrada
+          - saida
+        description: |-
+          * `entrada` - Entrada
+          * `saida` - Saída
+      - in: query
+        name: transacao_pai
+        schema:
+          type: string
+          format: uuid
+      tags:
+      - transacoes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTransacaoList'
+          description: ''
+    post:
+      operationId: transacoes_create
+      description: |-
+        Transações. Por padrão a lista mostra as partes de uma divisão no lugar da
+        original (use `?incluir_divididas=true` para ver as originais também).
+      tags:
+      - transacoes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransacaoRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transacao'
+          description: ''
+  /api/v1/transacoes/{id}/:
+    get:
+      operationId: transacoes_retrieve
+      description: |-
+        Transações. Por padrão a lista mostra as partes de uma divisão no lugar da
+        original (use `?incluir_divididas=true` para ver as originais também).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este transação.
+        required: true
+      tags:
+      - transacoes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transacao'
+          description: ''
+    put:
+      operationId: transacoes_update
+      description: |-
+        Transações. Por padrão a lista mostra as partes de uma divisão no lugar da
+        original (use `?incluir_divididas=true` para ver as originais também).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este transação.
+        required: true
+      tags:
+      - transacoes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransacaoRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transacao'
+          description: ''
+    patch:
+      operationId: transacoes_partial_update
+      description: |-
+        Transações. Por padrão a lista mostra as partes de uma divisão no lugar da
+        original (use `?incluir_divididas=true` para ver as originais também).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este transação.
+        required: true
+      tags:
+      - transacoes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTransacaoRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transacao'
+          description: ''
+    delete:
+      operationId: transacoes_destroy
+      description: |-
+        Transações. Por padrão a lista mostra as partes de uma divisão no lugar da
+        original (use `?incluir_divididas=true` para ver as originais também).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este transação.
+        required: true
+      tags:
+      - transacoes
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/transacoes/{id}/dividir/:
+    post:
+      operationId: transacoes_dividir_create
+      description: |-
+        POST divide a transação em partes com categorias diferentes (a soma deve dar o
+        valor da original). DELETE desfaz a divisão.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este transação.
+        required: true
+      tags:
+      - transacoes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DividirRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transacao'
+          description: ''
+    delete:
+      operationId: transacoes_dividir_destroy
+      description: |-
+        POST divide a transação em partes com categorias diferentes (a soma deve dar o
+        valor da original). DELETE desfaz a divisão.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Um string UUID que identifica este transação.
+        required: true
+      tags:
+      - transacoes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transacao'
+          description: ''
+components:
+  schemas:
+    Alerta:
+      type: object
+      properties:
+        tipo:
+          type: string
+        mensagem:
+          type: string
+        transacao:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - mensagem
+      - tipo
+      - transacao
+    CampoEnum:
+      enum:
+      - descricao
+      type: string
+      description: '* `descricao` - Descrição'
+    Categoria:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        atualizado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        nome:
+          type: string
+          maxLength: 80
+        icone:
+          type: string
+          title: Ícone
+          maxLength: 50
+        cor:
+          type: string
+          pattern: ^#[0-9A-Fa-f]{6}$
+          maxLength: 7
+        categoria_pai:
+          type: string
+          format: uuid
+          nullable: true
+        tipo:
+          $ref: '#/components/schemas/TipoCategoriaEnum'
+        ativa:
+          type: boolean
+      required:
+      - atualizado_em
+      - criado_em
+      - id
+      - nome
+    CategoriaRequest:
+      type: object
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 80
+        icone:
+          type: string
+          title: Ícone
+          maxLength: 50
+        cor:
+          type: string
+          minLength: 1
+          pattern: ^#[0-9A-Fa-f]{6}$
+          maxLength: 7
+        categoria_pai:
+          type: string
+          format: uuid
+          nullable: true
+        tipo:
+          $ref: '#/components/schemas/TipoCategoriaEnum'
+        ativa:
+          type: boolean
+      required:
+      - nome
+    Comparacao:
+      type: object
+      properties:
+        anterior:
+          type: integer
+        diferenca:
+          type: integer
+        percentual:
+          type: number
+          format: double
+          nullable: true
+      required:
+      - anterior
+      - diferenca
+      - percentual
+    ComparacaoMesAnterior:
+      type: object
+      properties:
+        receitas:
+          $ref: '#/components/schemas/Comparacao'
+        despesas:
+          $ref: '#/components/schemas/Comparacao'
+      required:
+      - despesas
+      - receitas
+    Conexao:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        atualizado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        pluggy_item_id:
+          type: string
+          readOnly: true
+          title: Item Pluggy
+        instituicao:
+          type: string
+          readOnly: true
+          title: Instituição
+        status:
+          type: string
+          readOnly: true
+        status_execucao:
+          type: string
+          readOnly: true
+          title: Status da execução
+        ultimo_erro:
+          type: string
+          readOnly: true
+          title: Último erro
+        ultima_sincronizacao:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: Última sincronização
+        atualizado_na_pluggy_em:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        consentimento_expira_em:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        ativa:
+          type: boolean
+          readOnly: true
+      required:
+      - ativa
+      - atualizado_em
+      - atualizado_na_pluggy_em
+      - consentimento_expira_em
+      - criado_em
+      - id
+      - instituicao
+      - pluggy_item_id
+      - status
+      - status_execucao
+      - ultima_sincronizacao
+      - ultimo_erro
+    ConexaoBancaria:
+      type: object
+      properties:
+        conexao:
+          type: string
+          format: uuid
+        instituicao:
+          type: string
+        status:
+          type: string
+        ultima_sincronizacao:
+          type: string
+          format: date-time
+          nullable: true
+        consentimento_expira_em:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - conexao
+      - consentimento_expira_em
+      - instituicao
+      - status
+      - ultima_sincronizacao
+    ConexaoDetalhe:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        atualizado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        pluggy_item_id:
+          type: string
+          readOnly: true
+          title: Item Pluggy
+        instituicao:
+          type: string
+          readOnly: true
+          title: Instituição
+        status:
+          type: string
+          readOnly: true
+        status_execucao:
+          type: string
+          readOnly: true
+          title: Status da execução
+        ultimo_erro:
+          type: string
+          readOnly: true
+          title: Último erro
+        ultima_sincronizacao:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: Última sincronização
+        atualizado_na_pluggy_em:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        consentimento_expira_em:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        ativa:
+          type: boolean
+          readOnly: true
+        contas:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContaDaConexao'
+          readOnly: true
+        ultimo_log:
+          allOf:
+          - $ref: '#/components/schemas/SincronizacaoLog'
+          nullable: true
+          readOnly: true
+      required:
+      - ativa
+      - atualizado_em
+      - atualizado_na_pluggy_em
+      - consentimento_expira_em
+      - contas
+      - criado_em
+      - id
+      - instituicao
+      - pluggy_item_id
+      - status
+      - status_execucao
+      - ultima_sincronizacao
+      - ultimo_erro
+      - ultimo_log
+    ConnectToken:
+      type: object
+      properties:
+        connect_token:
+          type: string
+          description: Token do Pluggy Connect (vale 30 min).
+      required:
+      - connect_token
+    ContaDaConexao:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        nome:
+          type: string
+          readOnly: true
+        tipo:
+          allOf:
+          - $ref: '#/components/schemas/TipoContaEnum'
+          readOnly: true
+        saldo_centavos:
+          type: integer
+          readOnly: true
+          title: Saldo (centavos)
+        limite_centavos:
+          type: integer
+          readOnly: true
+          nullable: true
+          title: Limite (centavos)
+        ativa:
+          type: boolean
+          readOnly: true
+      required:
+      - ativa
+      - id
+      - limite_centavos
+      - nome
+      - saldo_centavos
+      - tipo
+    ContaFinanceira:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        atualizado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        nome:
+          type: string
+          maxLength: 80
+        tipo:
+          $ref: '#/components/schemas/TipoContaEnum'
+        instituicao:
+          type: string
+          title: Instituição
+          maxLength: 80
+        saldo_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+          title: Saldo (centavos)
+        limite_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+          nullable: true
+          title: Limite (centavos)
+        ativa:
+          type: boolean
+        manual:
+          type: boolean
+          readOnly: true
+        conexao_pluggy:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+          title: Conexão Pluggy
+        pluggy_account_id:
+          type: string
+          readOnly: true
+          title: Conta Pluggy
+      required:
+      - atualizado_em
+      - conexao_pluggy
+      - criado_em
+      - id
+      - manual
+      - nome
+      - pluggy_account_id
+    ContaFinanceiraRequest:
+      type: object
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 80
+        tipo:
+          $ref: '#/components/schemas/TipoContaEnum'
+        instituicao:
+          type: string
+          title: Instituição
+          maxLength: 80
+        saldo_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+          title: Saldo (centavos)
+        limite_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+          nullable: true
+          title: Limite (centavos)
+        ativa:
+          type: boolean
+      required:
+      - nome
+    DividirRequest:
+      type: object
+      properties:
+        itens:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemDivisaoRequest'
+      required:
+      - itens
+    EvolucaoMes:
+      type: object
+      properties:
+        mes:
+          type: string
+          format: date
+        receitas:
+          type: integer
+        despesas:
+          type: integer
+        resultado:
+          type: integer
+      required:
+      - despesas
+      - mes
+      - receitas
+      - resultado
+    GastoCategoria:
+      type: object
+      properties:
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+        nome:
+          type: string
+        icone:
+          type: string
+        cor:
+          type: string
+        total_centavos:
+          type: integer
+        percentual:
+          type: number
+          format: double
+          nullable: true
+      required:
+      - categoria
+      - cor
+      - icone
+      - nome
+      - percentual
+      - total_centavos
+    ItemDivisaoRequest:
+      type: object
+      properties:
+        categoria:
+          type: string
+          format: uuid
+        valor_centavos:
+          type: integer
+          minimum: 1
+        descricao:
+          type: string
+          maxLength: 255
+        observacao:
+          type: string
+      required:
+      - categoria
+      - valor_centavos
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          writeOnly: true
+          minLength: 1
+        senha:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - email
+      - senha
+    LogoutRequest:
+      type: object
+      properties:
+        refresh:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - refresh
+    MaiorGasto:
+      type: object
+      properties:
+        transacao:
+          type: string
+          format: uuid
+        data:
+          type: string
+          format: date
+        descricao:
+          type: string
+        valor_centavos:
+          type: integer
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+        categoria_nome:
+          type: string
+          nullable: true
+        conta:
+          type: string
+          format: uuid
+      required:
+      - categoria
+      - categoria_nome
+      - conta
+      - data
+      - descricao
+      - transacao
+      - valor_centavos
+    MapeamentoCategoria:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        atualizado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        categoria_pluggy_id:
+          type: string
+          readOnly: true
+          title: Categoria Pluggy (id)
+        categoria_pluggy_nome:
+          type: string
+          readOnly: true
+          title: Categoria Pluggy
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+        padrao:
+          type: boolean
+          readOnly: true
+          title: Padrão
+        transacoes_atualizadas:
+          type: integer
+          readOnly: true
+      required:
+      - atualizado_em
+      - categoria
+      - categoria_pluggy_id
+      - categoria_pluggy_nome
+      - criado_em
+      - id
+      - padrao
+      - transacoes_atualizadas
+    MapeamentoCategoriaRequest:
+      type: object
+      properties:
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - categoria
+    MarcarPagaRequest:
+      type: object
+      properties:
+        transacao:
+          type: string
+          format: uuid
+          nullable: true
+        paga_em:
+          type: string
+          format: date
+    Me:
+      type: object
+      description: Dados do próprio usuário. Só `nome` é editável; trocar e-mail exigirá
+        verificação.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+          title: E-mail
+        nome:
+          type: string
+          maxLength: 150
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        last_login:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: Último login
+        pode_conectar_banco:
+          type: boolean
+          readOnly: true
+          description: 'Libera a conexão com o banco via Meu Pluggy (Pluggy). Padrão:
+            só o dono.'
+      required:
+      - criado_em
+      - email
+      - id
+      - last_login
+      - pode_conectar_banco
+    MotivoEnum:
+      enum:
+      - vinculo
+      - webhook
+      - agendada
+      - manual
+      type: string
+      description: |-
+        * `vinculo` - Vínculo
+        * `webhook` - Webhook
+        * `agendada` - Agendada
+        * `manual` - Manual
+    Ocorrencia:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        atualizado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        recorrencia:
+          type: string
+          format: uuid
+          readOnly: true
+        nome:
+          type: string
+          readOnly: true
+        tipo:
+          type: string
+          readOnly: true
+        categoria:
+          type: string
+          format: uuid
+          readOnly: true
+        mes_referencia:
+          type: string
+          format: date
+          readOnly: true
+          title: Mês de referência
+        vencimento:
+          type: string
+          format: date
+          readOnly: true
+        valor_centavos:
+          type: integer
+          readOnly: true
+          title: Valor (centavos)
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusOcorrenciaEnum'
+          readOnly: true
+        transacao:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+          title: Transação que quitou
+        paga_em:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        casamento_automatico:
+          type: boolean
+          readOnly: true
+          title: Casamento automático
+          description: Desligado quando o usuário desmarca, para não vincular de novo
+            sozinho.
+      required:
+      - atualizado_em
+      - casamento_automatico
+      - categoria
+      - criado_em
+      - id
+      - mes_referencia
+      - nome
+      - paga_em
+      - recorrencia
+      - status
+      - tipo
+      - transacao
+      - valor_centavos
+      - vencimento
+    OperadorEnum:
+      enum:
+      - contem
+      - comeca_com
+      - igual
+      type: string
+      description: |-
+        * `contem` - Contém
+        * `comeca_com` - Começa com
+        * `igual` - Igual a
+    Orcamento:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        atualizado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        categoria:
+          type: string
+          format: uuid
+        mes_referencia:
+          type: string
+          format: date
+          description: Qualquer dia do mês; é gravado como o dia 1.
+        limite_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          title: Limite (centavos)
+      required:
+      - atualizado_em
+      - categoria
+      - criado_em
+      - id
+      - limite_centavos
+      - mes_referencia
+    OrcamentoRequest:
+      type: object
+      properties:
+        categoria:
+          type: string
+          format: uuid
+        mes_referencia:
+          type: string
+          format: date
+          description: Qualquer dia do mês; é gravado como o dia 1.
+        limite_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          title: Limite (centavos)
+      required:
+      - categoria
+      - limite_centavos
+      - mes_referencia
+    OrcamentoResumo:
+      type: object
+      properties:
+        orcamento:
+          type: string
+          format: uuid
+        categoria:
+          type: string
+          format: uuid
+        nome:
+          type: string
+        gasto_centavos:
+          type: integer
+        limite_centavos:
+          type: integer
+        restante_centavos:
+          type: integer
+        percentual:
+          type: number
+          format: double
+      required:
+      - categoria
+      - gasto_centavos
+      - limite_centavos
+      - nome
+      - orcamento
+      - percentual
+      - restante_centavos
+    OrigemEnum:
+      enum:
+      - manual
+      - banco
+      type: string
+      description: |-
+        * `manual` - Manual
+        * `banco` - Banco
+    PaginatedCategoriaList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Categoria'
+    PaginatedConexaoList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Conexao'
+    PaginatedContaFinanceiraList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContaFinanceira'
+    PaginatedMapeamentoCategoriaList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/MapeamentoCategoria'
+    PaginatedOcorrenciaList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ocorrencia'
+    PaginatedOrcamentoList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Orcamento'
+    PaginatedRecorrenciaList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Recorrencia'
+    PaginatedRegraCategoriaList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/RegraCategoria'
+    PaginatedTransacaoList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transacao'
+    Parte:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        descricao:
+          type: string
+          readOnly: true
+          title: Descrição
+        valor_centavos:
+          type: integer
+          readOnly: true
+          title: Valor (centavos)
+        categoria:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        observacao:
+          type: string
+          readOnly: true
+          title: Observação
+      required:
+      - categoria
+      - descricao
+      - id
+      - observacao
+      - valor_centavos
+    PatchedCategoriaRequest:
+      type: object
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 80
+        icone:
+          type: string
+          title: Ícone
+          maxLength: 50
+        cor:
+          type: string
+          minLength: 1
+          pattern: ^#[0-9A-Fa-f]{6}$
+          maxLength: 7
+        categoria_pai:
+          type: string
+          format: uuid
+          nullable: true
+        tipo:
+          $ref: '#/components/schemas/TipoCategoriaEnum'
+        ativa:
+          type: boolean
+    PatchedContaFinanceiraRequest:
+      type: object
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 80
+        tipo:
+          $ref: '#/components/schemas/TipoContaEnum'
+        instituicao:
+          type: string
+          title: Instituição
+          maxLength: 80
+        saldo_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+          title: Saldo (centavos)
+        limite_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+          nullable: true
+          title: Limite (centavos)
+        ativa:
+          type: boolean
+    PatchedMapeamentoCategoriaRequest:
+      type: object
+      properties:
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+    PatchedMeRequest:
+      type: object
+      description: Dados do próprio usuário. Só `nome` é editável; trocar e-mail exigirá
+        verificação.
+      properties:
+        nome:
+          type: string
+          maxLength: 150
+    PatchedOrcamentoRequest:
+      type: object
+      properties:
+        categoria:
+          type: string
+          format: uuid
+        mes_referencia:
+          type: string
+          format: date
+          description: Qualquer dia do mês; é gravado como o dia 1.
+        limite_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          title: Limite (centavos)
+    PatchedRecorrenciaRequest:
+      type: object
+      properties:
+        tipo:
+          $ref: '#/components/schemas/TipoRecorrenciaEnum'
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 120
+        valor_previsto_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          title: Valor previsto (centavos)
+        dia_do_mes:
+          type: integer
+          maximum: 31
+          minimum: 1
+          title: Dia do mês
+          description: 1 a 31; em meses mais curtos, vence no último dia.
+        categoria:
+          type: string
+          format: uuid
+        conta_padrao:
+          type: string
+          format: uuid
+          nullable: true
+        inicio:
+          type: string
+          format: date
+          title: Início
+        fim:
+          type: string
+          format: date
+          nullable: true
+        total_parcelas:
+          type: integer
+          maximum: 32767
+          minimum: 1
+          nullable: true
+          title: Total de parcelas
+        ativa:
+          type: boolean
+    PatchedRegraCategoriaRequest:
+      type: object
+      properties:
+        campo:
+          $ref: '#/components/schemas/CampoEnum'
+        operador:
+          $ref: '#/components/schemas/OperadorEnum'
+        valor:
+          type: string
+          minLength: 1
+          maxLength: 255
+        categoria:
+          type: string
+          format: uuid
+        prioridade:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          description: Maior número = aplicada primeiro.
+    PatchedTransacaoRequest:
+      type: object
+      properties:
+        conta:
+          type: string
+          format: uuid
+        data:
+          type: string
+          format: date
+        descricao:
+          type: string
+          minLength: 1
+          title: Descrição
+          maxLength: 255
+        valor_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+          title: Valor (centavos)
+        tipo:
+          $ref: '#/components/schemas/TipoTransacaoEnum'
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+        parcela_atual:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+        total_parcelas:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+          title: Total de parcelas
+        ignorada:
+          type: boolean
+          description: 'Fica fora de receitas e despesas (ex.: transferência entre
+            contas próprias, pagamento da fatura do cartão).'
+        observacao:
+          type: string
+          title: Observação
+    ProximaConta:
+      type: object
+      properties:
+        ocorrencia:
+          type: string
+          format: uuid
+        nome:
+          type: string
+        vencimento:
+          type: string
+          format: date
+        valor_centavos:
+          type: integer
+        categoria:
+          type: string
+          format: uuid
+      required:
+      - categoria
+      - nome
+      - ocorrencia
+      - valor_centavos
+      - vencimento
+    Recorrencia:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        atualizado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        tipo:
+          $ref: '#/components/schemas/TipoRecorrenciaEnum'
+        nome:
+          type: string
+          maxLength: 120
+        valor_previsto_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          title: Valor previsto (centavos)
+        dia_do_mes:
+          type: integer
+          maximum: 31
+          minimum: 1
+          title: Dia do mês
+          description: 1 a 31; em meses mais curtos, vence no último dia.
+        categoria:
+          type: string
+          format: uuid
+        conta_padrao:
+          type: string
+          format: uuid
+          nullable: true
+        inicio:
+          type: string
+          format: date
+          title: Início
+        fim:
+          type: string
+          format: date
+          nullable: true
+        total_parcelas:
+          type: integer
+          maximum: 32767
+          minimum: 1
+          nullable: true
+          title: Total de parcelas
+        ativa:
+          type: boolean
+      required:
+      - atualizado_em
+      - categoria
+      - criado_em
+      - dia_do_mes
+      - id
+      - inicio
+      - nome
+      - valor_previsto_centavos
+    RecorrenciaRequest:
+      type: object
+      properties:
+        tipo:
+          $ref: '#/components/schemas/TipoRecorrenciaEnum'
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 120
+        valor_previsto_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          title: Valor previsto (centavos)
+        dia_do_mes:
+          type: integer
+          maximum: 31
+          minimum: 1
+          title: Dia do mês
+          description: 1 a 31; em meses mais curtos, vence no último dia.
+        categoria:
+          type: string
+          format: uuid
+        conta_padrao:
+          type: string
+          format: uuid
+          nullable: true
+        inicio:
+          type: string
+          format: date
+          title: Início
+        fim:
+          type: string
+          format: date
+          nullable: true
+        total_parcelas:
+          type: integer
+          maximum: 32767
+          minimum: 1
+          nullable: true
+          title: Total de parcelas
+        ativa:
+          type: boolean
+      required:
+      - categoria
+      - dia_do_mes
+      - inicio
+      - nome
+      - valor_previsto_centavos
+    RegistroRequest:
+      type: object
+      properties:
+        codigo:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 64
+        email:
+          type: string
+          format: email
+          writeOnly: true
+          minLength: 1
+        senha:
+          type: string
+          writeOnly: true
+          minLength: 1
+        nome:
+          type: string
+          default: ''
+          maxLength: 150
+      required:
+      - codigo
+      - email
+      - senha
+    RegistroResposta:
+      type: object
+      properties:
+        usuario:
+          $ref: '#/components/schemas/Usuario'
+        access:
+          type: string
+        refresh:
+          type: string
+      required:
+      - access
+      - refresh
+      - usuario
+    RegraCategoria:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        atualizado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        campo:
+          $ref: '#/components/schemas/CampoEnum'
+        operador:
+          $ref: '#/components/schemas/OperadorEnum'
+        valor:
+          type: string
+          maxLength: 255
+        categoria:
+          type: string
+          format: uuid
+        prioridade:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          description: Maior número = aplicada primeiro.
+      required:
+      - atualizado_em
+      - categoria
+      - criado_em
+      - id
+      - valor
+    RegraCategoriaRequest:
+      type: object
+      properties:
+        campo:
+          $ref: '#/components/schemas/CampoEnum'
+        operador:
+          $ref: '#/components/schemas/OperadorEnum'
+        valor:
+          type: string
+          minLength: 1
+          maxLength: 255
+        categoria:
+          type: string
+          format: uuid
+        prioridade:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          description: Maior número = aplicada primeiro.
+      required:
+      - categoria
+      - valor
+    ResultadoAplicarRegras:
+      type: object
+      properties:
+        alteradas:
+          type: integer
+      required:
+      - alteradas
+    ResultadoEnum:
+      enum:
+      - sucesso
+      - parcial
+      - erro
+      type: string
+      description: |-
+        * `sucesso` - Sucesso
+        * `parcial` - Parcial
+        * `erro` - Erro
+    ResultadoSincronizacao:
+      type: object
+      properties:
+        enfileirada:
+          type: boolean
+        detail:
+          type: string
+      required:
+      - detail
+      - enfileirada
+    Resumo:
+      type: object
+      properties:
+        mes:
+          type: string
+          format: date
+        saldo_atual:
+          type: integer
+        receitas_mes:
+          type: integer
+        despesas_mes:
+          type: integer
+        comparacao_mes_anterior:
+          $ref: '#/components/schemas/ComparacaoMesAnterior'
+        contas_a_pagar:
+          type: integer
+        receitas_a_receber:
+          type: integer
+        fatura_cartao:
+          type: integer
+        saldo_previsto_fim_mes:
+          type: integer
+          nullable: true
+        gastos_por_categoria:
+          type: array
+          items:
+            $ref: '#/components/schemas/GastoCategoria'
+        proximas_contas:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProximaConta'
+        orcamentos:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrcamentoResumo'
+        maiores_gastos:
+          type: array
+          items:
+            $ref: '#/components/schemas/MaiorGasto'
+        alertas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Alerta'
+        ultima_sincronizacao:
+          type: string
+          format: date-time
+          nullable: true
+          description: Sincronização mais antiga entre os bancos conectados (nulo
+            se não há banco ou algum nunca sincronizou).
+        conexoes_bancarias:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConexaoBancaria'
+      required:
+      - alertas
+      - comparacao_mes_anterior
+      - conexoes_bancarias
+      - contas_a_pagar
+      - despesas_mes
+      - fatura_cartao
+      - gastos_por_categoria
+      - maiores_gastos
+      - mes
+      - orcamentos
+      - proximas_contas
+      - receitas_a_receber
+      - receitas_mes
+      - saldo_atual
+      - saldo_previsto_fim_mes
+      - ultima_sincronizacao
+    SincronizacaoLog:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        motivo:
+          allOf:
+          - $ref: '#/components/schemas/MotivoEnum'
+          readOnly: true
+        iniciada_em:
+          type: string
+          format: date-time
+          readOnly: true
+        finalizada_em:
+          type: string
+          format: date-time
+          readOnly: true
+        resultado:
+          allOf:
+          - $ref: '#/components/schemas/ResultadoEnum'
+          readOnly: true
+        contas_atualizadas:
+          type: integer
+          readOnly: true
+        transacoes_criadas:
+          type: integer
+          readOnly: true
+          title: Transações criadas
+        transacoes_atualizadas:
+          type: integer
+          readOnly: true
+          title: Transações atualizadas
+        transacoes_removidas:
+          type: integer
+          readOnly: true
+          title: Transações removidas na origem
+        codigo_erro:
+          type: string
+          readOnly: true
+          title: Código do erro
+        mensagem:
+          type: string
+          readOnly: true
+      required:
+      - codigo_erro
+      - contas_atualizadas
+      - finalizada_em
+      - id
+      - iniciada_em
+      - mensagem
+      - motivo
+      - resultado
+      - transacoes_atualizadas
+      - transacoes_criadas
+      - transacoes_removidas
+    StatusOcorrenciaEnum:
+      enum:
+      - prevista
+      - paga
+      - atrasada
+      type: string
+      description: |-
+        * `prevista` - Prevista
+        * `paga` - Paga
+        * `atrasada` - Atrasada
+    StatusTransacaoEnum:
+      enum:
+      - postada
+      - pendente
+      type: string
+      description: |-
+        * `postada` - Postada
+        * `pendente` - Pendente
+    SugestaoRegra:
+      type: object
+      properties:
+        campo:
+          type: string
+        operador:
+          type: string
+        valor:
+          type: string
+        categoria:
+          type: string
+          format: uuid
+      required:
+      - campo
+      - categoria
+      - operador
+      - valor
+    TipoCategoriaEnum:
+      enum:
+      - gasto
+      - receita
+      type: string
+      description: |-
+        * `gasto` - Gasto
+        * `receita` - Receita
+    TipoContaEnum:
+      enum:
+      - corrente
+      - poupanca
+      - cartao_credito
+      - carteira
+      - outro
+      type: string
+      description: |-
+        * `corrente` - Conta corrente
+        * `poupanca` - Poupança
+        * `cartao_credito` - Cartão de crédito
+        * `carteira` - Carteira
+        * `outro` - Outro
+    TipoRecorrenciaEnum:
+      enum:
+      - conta
+      - receita
+      type: string
+      description: |-
+        * `conta` - Conta a pagar
+        * `receita` - Receita
+    TipoTransacaoEnum:
+      enum:
+      - entrada
+      - saida
+      type: string
+      description: |-
+        * `entrada` - Entrada
+        * `saida` - Saída
+    TokenRefresh:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+      required:
+      - access
+      - refresh
+    TokenRefreshRequest:
+      type: object
+      properties:
+        refresh:
+          type: string
+          minLength: 1
+      required:
+      - refresh
+    Tokens:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+          readOnly: true
+      required:
+      - access
+      - refresh
+    Transacao:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        atualizado_em:
+          type: string
+          format: date-time
+          readOnly: true
+        conta:
+          type: string
+          format: uuid
+        data:
+          type: string
+          format: date
+        descricao:
+          type: string
+          title: Descrição
+          maxLength: 255
+        descricao_original:
+          type: string
+          readOnly: true
+          title: Descrição original (banco)
+        valor_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+          title: Valor (centavos)
+        tipo:
+          $ref: '#/components/schemas/TipoTransacaoEnum'
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+        categoria_definida_manualmente:
+          type: boolean
+          readOnly: true
+        origem:
+          allOf:
+          - $ref: '#/components/schemas/OrigemEnum'
+          readOnly: true
+        pluggy_transaction_id:
+          type: string
+          readOnly: true
+          title: Transação Pluggy
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusTransacaoEnum'
+          readOnly: true
+        removida_na_origem_em:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        parcela_atual:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+        total_parcelas:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+          title: Total de parcelas
+        ignorada:
+          type: boolean
+          description: 'Fica fora de receitas e despesas (ex.: transferência entre
+            contas próprias, pagamento da fatura do cartão).'
+        ignorada_definida_manualmente:
+          type: boolean
+          readOnly: true
+          description: O usuário marcou ou desmarcou `ignorada`; a sincronização não
+            muda mais.
+        observacao:
+          type: string
+          title: Observação
+        estorno:
+          type: boolean
+          readOnly: true
+        transacao_pai:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+          title: Transação original (divisão)
+        dividida:
+          type: boolean
+          readOnly: true
+        partes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Parte'
+          readOnly: true
+        sugestao_regra:
+          allOf:
+          - $ref: '#/components/schemas/SugestaoRegra'
+          nullable: true
+          readOnly: true
+      required:
+      - atualizado_em
+      - categoria_definida_manualmente
+      - conta
+      - criado_em
+      - data
+      - descricao
+      - descricao_original
+      - dividida
+      - estorno
+      - id
+      - ignorada_definida_manualmente
+      - origem
+      - partes
+      - pluggy_transaction_id
+      - removida_na_origem_em
+      - status
+      - sugestao_regra
+      - tipo
+      - transacao_pai
+      - valor_centavos
+    TransacaoRequest:
+      type: object
+      properties:
+        conta:
+          type: string
+          format: uuid
+        data:
+          type: string
+          format: date
+        descricao:
+          type: string
+          minLength: 1
+          title: Descrição
+          maxLength: 255
+        valor_centavos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+          title: Valor (centavos)
+        tipo:
+          $ref: '#/components/schemas/TipoTransacaoEnum'
+        categoria:
+          type: string
+          format: uuid
+          nullable: true
+        parcela_atual:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+        total_parcelas:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+          title: Total de parcelas
+        ignorada:
+          type: boolean
+          description: 'Fica fora de receitas e despesas (ex.: transferência entre
+            contas próprias, pagamento da fatura do cartão).'
+        observacao:
+          type: string
+          title: Observação
+      required:
+      - conta
+      - data
+      - descricao
+      - tipo
+      - valor_centavos
+    Usuario:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+          title: E-mail
+        nome:
+          type: string
+          readOnly: true
+        criado_em:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - criado_em
+      - email
+      - id
+      - nome
+    VincularRequest:
+      type: object
+      properties:
+        item_id:
+          type: string
+          minLength: 1
+          description: '`item.id` do onSuccess do widget.'
+          maxLength: 64
+      required:
+      - item_id
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

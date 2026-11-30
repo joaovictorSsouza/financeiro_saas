@@ -4,10 +4,10 @@ Memória do projeto entre sessões. Leia antes de qualquer mudança e mantenha a
 
 ## Visão do produto
 
-App de finanças pessoais. Este repositório é **só a API**; o frontend é um PWA no iPhone, em repositório separado.
+App de finanças pessoais em **monorepo**: a API (Django) fica na raiz e o frontend (PWA em React para o iPhone) fica em `frontend/`. Veja a seção [Frontend](#frontend-frontend).
 
 - O usuário cadastra receitas e contas fixas do mês e lança gastos.
-- As transações vêm automaticamente do banco via **Meu Pluggy** (API da Pluggy, Open Finance Brasil), app `bancos` (fase 2).
+- As transações viriam automaticamente do banco via **Meu Pluggy** (API da Pluggy, Open Finance Brasil), app `bancos`. **Hoje a integração está desligada no produto:** o dono não conseguiu conectar o banco e lança tudo manualmente. O código do backend da Pluggy fica (não remover). O frontend não tem tela de conexão bancária e ignora os campos da Pluggy.
 - Dashboard: saldo atual, saldo previsto no fim do mês, receitas × despesas, gastos por categoria, próximas contas, orçamentos e evolução de 6 meses.
 - No início há um único usuário (o dono). Depois entram amigos e familiares, cada um vendo **somente os próprios dados**. Cadastro **apenas por convite**.
 
@@ -35,9 +35,9 @@ App de finanças pessoais. Este repositório é **só a API**; o frontend é um 
 - **OpenAPI** com `drf-spectacular`. O Swagger em `/api/docs/` fica aberto em DEBUG; fora dele exige login (sessão do admin ou Bearer). O schema precisa passar em `spectacular --validate --fail-on-warn` (há um teste para isso), então use `@extend_schema` em `APIView`.
 - **Throttling:** `ScopedRateThrottle` nos escopos `login` e `registro`. O cache é `DatabaseCache` (tabela `django_cache`, criada por `createcachetable` no entrypoint e no `make setup`). Continua assim na fase da Pluggy (a fila usa o Postgres); Redis só se o volume pedir.
 - **Fila de tarefas:** **django-q2 com o Postgres como broker** (`Q_CLUSTER` em `base.py`: 1 worker, polling de 5 s). O worker é um segundo serviço no Easypanel com a mesma imagem, comando `python manage.py qcluster` e `RODAR_MIGRATIONS=false`. São ~4 conexões do worker + até 3 da API. Enfileire só por `apps.bancos.tarefas.enfileirar_*` (publica com `on_commit`). O agendamento diário (4h) é criado pela migration `bancos.0002` (`manage.py agendar_sincronizacao` recria).
-- **CORS:** `django-cors-headers`, com origens via `CORS_ALLOWED_ORIGINS` e sem credenciais (o JWT vai no header).
-- **Produção:** Easypanel na VPS, build pelo `Dockerfile` (multi-stage, não root, porta 8000) e gunicorn configurado em `config/gunicorn.conf.py` via env. O TLS fica no proxy (`SECURE_PROXY_SSL_HEADER`, `DRF_NUM_PROXIES=1`). Logs em JSON no stdout. O entrypoint roda `migrate` e `createcachetable` (desligável com `RODAR_MIGRATIONS=false`).
-- **Deploy (CD):** só via merge na `main` com o CI verde. O job `deploy` em `.github/workflows/ci.yml` (`needs: [lint, test, docker]`, só em push na `main`, `environment: production`, `concurrency: deploy-production`) chama o webhook do Easypanel (segredo `EASYPANEL_DEPLOY_WEBHOOK`) e espera o `/api/health/` (`vars.HEALTHCHECK_URL`) responder `versao` igual ao SHA do commit, por até 10 min. **Só depois disso** (a API nova já migrou o banco), chama o webhook do worker (`EASYPANEL_WORKER_DEPLOY_WEBHOOK`). O worker é sempre atualizado depois da API. Sem o segredo, o passo é pulado com aviso. O worker não tem health HTTP: o job só registra o disparo. O Auto Deploy do Easypanel fica desligado nos dois serviços. **Nunca dispare os webhooks (API e worker) pelo código, por scripts ou manualmente pelo agente, e nunca imprima as URLs.** A `versao` vem de `GIT_SHA`, que o Easypanel passa como build arg e o `Dockerfile` grava em `ENV`; não mova o `ARG GIT_SHA` para antes das camadas cacheadas.
+- **CORS:** `django-cors-headers`, com origens via `CORS_ALLOWED_ORIGINS` e sem credenciais (o JWT vai no header). Em produção o PWA está na **mesma origem** da API (o nginx do frontend faz o proxy), então o CORS fica vazio; em dev, o proxy do Vite também evita o CORS.
+- **Produção:** Easypanel na VPS, build pelo `Dockerfile` (multi-stage, não root, porta 8000) e gunicorn configurado em `config/gunicorn.conf.py` via env. O TLS fica no Traefik do Easypanel (`SECURE_PROXY_SSL_HEADER`). A API é acessada **só pelo nginx do frontend** (mesma origem, `https://app...`): `DRF_NUM_PROXIES=2` (Traefik + nginx), `DJANGO_ALLOWED_HOSTS`/`DJANGO_CSRF_TRUSTED_ORIGINS`/`API_URL_PUBLICA` com o domínio do app, e **o serviço da API sem domínio público** (acessada direto, o cliente falsificaria o IP do throttling). Logs em JSON no stdout. O entrypoint roda `migrate` e `createcachetable` (desligável com `RODAR_MIGRATIONS=false`).
+- **Deploy (CD):** só via merge na `main` com o CI verde. O job `deploy` em `.github/workflows/ci.yml` (`needs: [mudancas, lint, test, docker, api-schema]`, só em push na `main` com mudança no backend, `environment: production`, `concurrency: deploy-production`) chama o webhook do Easypanel (segredo `EASYPANEL_DEPLOY_WEBHOOK`) e espera o `/api/health/` (`${vars.FRONTEND_URL}/api/health/`, pelo nginx do app; `vars.HEALTHCHECK_URL` é o fallback sem `FRONTEND_URL`) responder `versao` igual ao SHA do commit, por até 10 min. **Só depois disso** (a API nova já migrou o banco), chama o webhook do worker (`EASYPANEL_WORKER_DEPLOY_WEBHOOK`). O worker é sempre atualizado depois da API. Sem o segredo, o passo é pulado com aviso. O worker não tem health HTTP: o job só registra o disparo. O CI é **filtrado por caminho** (job `mudancas`, `dorny/paths-filter`): o `deploy` da API só roda se o backend mudou, e o `deploy-frontend` só se `frontend/` mudou (detalhes na seção do frontend). O Auto Deploy do Easypanel fica desligado em todos os serviços. **Nunca dispare os webhooks (API, worker e frontend) pelo código, por scripts ou manualmente pelo agente, e nunca imprima as URLs.** A `versao` vem de `GIT_SHA`, que o Easypanel passa como build arg e o `Dockerfile` grava em `ENV`; não mova o `ARG GIT_SHA` para antes das camadas cacheadas.
 - **Fuso e idioma:** `TIME_ZONE="America/Sao_Paulo"`, `USE_TZ=True`, `LANGUAGE_CODE="pt-br"`. Datas são gravadas em UTC; para "mês corrente" use `timezone.localdate()`.
 
 ## Domínio financeiro (decisões)
@@ -108,6 +108,49 @@ App de finanças pessoais. Este repositório é **só a API**; o frontend é um 
 - **`fatura_cartao`:** continua sendo a soma das saídas do cartão no mês. O `GET /bills` da Pluggy parece trazer só faturas fechadas, então fica para depois.
 - **Página de teste:** `/bancos/conectar/` (sessão do admin, só `DEBUG` ou superusuário). Widget fixado em `cdn.pluggy.ai/pluggy-connect/v2.11.0`.
 
+## Frontend (`frontend/`)
+
+PWA em React instalado na tela de início do iPhone. Mesmo repositório, mas com **imagem Docker própria** (`frontend/Dockerfile`; o `.dockerignore` da raiz exclui `frontend/` e `docs/`, e o build do backend não muda).
+
+- **Stack:** Node 22 LTS (`.nvmrc`), pnpm (versão no `packageManager`), Vite, React, **TypeScript estrito** (`strict`, `noUncheckedIndexedAccess`). TypeScript fica na 5.x enquanto o typescript-eslint e o openapi-typescript não suportarem a 7. Rotas com React Router (`createBrowserRouter` em `src/App.tsx`), dados com **TanStack Query** (refetch ao voltar para o app e ao reconectar; sem retry em 4xx), formulários com **react-hook-form + zod** (use `zod/mini`, que pesa bem menos no bundle), ícones `lucide-react`.
+- **Tipos da API:** gerados do OpenAPI (drf-spectacular) com `openapi-typescript`, por `pnpm gen:api` (`make front-gen-api`). O comando roda `manage.py spectacular --settings=config.settings.test`, sem banco. `src/api/schema.yaml` e `src/api/schema.d.ts` são versionados, e o job `api-schema` do CI falha se estiverem desatualizados. **Mudou serializer ou view? Rode `make front-gen-api` e commite.** O cliente é `openapi-fetch` (`src/api/cliente.ts`). Use `exigir()` (`src/api/erros.ts`) para transformar erro em `ErroApi` e centralize as consultas em `src/api/consultas.ts`.
+- **Dinheiro:** sempre centavos inteiros, como na API. Formate com `formatarCentavos` e leia o que o usuário digita com `lerValor`/`mascararValor` (`src/lib/dinheiro.ts`). **Nunca use `parseFloat` nem divisão para somar** (`somarCentavos`). O formato é pt-BR com espaço não separável: `R$ 1.234,56`, e `−` tipográfico nos negativos.
+- **Datas e mês:** o mês de referência é `"AAAA-MM"` (`src/lib/mes.ts`, aritmética inteira). Datas `"AAAA-MM-DD"` são lidas com `lerData` (meia-noite local). **Nunca use `new Date("AAAA-MM-DD")`**, que é UTC e no Brasil vira o dia anterior. O mês selecionado é global (`useMes`, guardado no `sessionStorage`).
+- **Sessão (`src/auth/sessao.ts`):** o access fica em memória e o refresh no `localStorage` (risco aceito nesta fase). No 401, o app renova e repete a requisição. A renovação é **única** (promessa compartilhada + `navigator.locks` entre abas), porque o backend rotaciona o refresh e põe o antigo na blacklist; dentro da trava, o refresh é relido do storage. Refresh recusado (400/401) faz logout; erro de rede ou 5xx não faz (offline). *Melhoria futura:* refresh em cookie `HttpOnly; Secure; SameSite=Strict` em `/api/v1/auth/`, viável pela mesma origem.
+- **Design system (`src/ui/`):** tokens no `@theme` de `src/index.css` (Tailwind v4), seguindo `docs/design/telas/`:
+  - Cores: `fundo` #0E1113, `cartao` #171B1F, `divisoria` #242A30, `texto` #F2F4F3, `secundario` #9AA3AB, `destaque` #C6F36B (receitas e ações principais), `despesa` #FF8A6B, `alerta` #F3C96B, e as `cat-*` das categorias.
+  - Fontes: Space Grotesk (`font-num`/`.num` para números e títulos) e Inter, self-hosted via `@fontsource-variable`.
+  - Componentes: `Botao`, `Cartao`, `Campo`, `CampoValor`, `Lista`/`ItemLista`, `Segmentado`, `Chip`, `Sheet` (dialog nativo), `MesSeletor`, `Cabecalho`, `Avatar` e os estados `Carregando`/`Vazio`/`Erro`/`TelaOffline`/`EstadoConsulta`.
+  - Use os componentes e os tokens; não use cores soltas.
+- **iPhone:**
+  - Alvos de toque ≥ 44 px (`min-h-11`/`size-11`).
+  - Safe areas com `pt-safe`/`pb-safe`/`px-safe`, e `100dvh` (`min-h-dvh`).
+  - Inputs com fonte ≥ 16 px (senão o Safari dá zoom).
+  - `inputmode="decimal"` no valor.
+  - Não desenhe barra de status falsa.
+- **CSP:** sem `unsafe-inline`. Estilo dinâmico só pela prop `style` do React (CSSOM, permitido); nunca `<style>` inline nem atributo `style` em HTML estático. Nada de CDN: tudo é servido pela própria origem.
+- **PWA:**
+  - `vite-plugin-pwa` (generateSW) com `registerType: 'prompt'`: o aviso "Nova versão disponível" fica em `src/pwa/AvisoAtualizacao.tsx`, e o app procura atualização ao voltar para o primeiro plano.
+  - O precache é **só do shell**. Respostas da API nunca passam pelo service worker; o `navigateFallback` ignora `/api`, `/admin`, `/static` e `/versao.json`.
+  - Os ícones são gerados de `public/icone.svg` com `pnpm gen:icones` e versionados.
+- **Testes:** Vitest + Testing Library (`src/**/*.test.ts(x)`, helpers em `src/test/utils.tsx`). Utilitário novo vem com teste; tela nova com teste de comportamento. Lint com ESLint (typescript-eslint strict type-checked, `--max-warnings 0`) + Prettier (100 colunas).
+- **Organização:** `src/api`, `src/auth`, `src/estado`, `src/lib`, `src/ui`, `src/layout`, `src/pwa`, `src/telas`. Nomes em português sem acentos. Arquivos de componente exportam só componentes (regra do react-refresh): contextos e funções ficam em `.ts` separado.
+- **Navegação:** a barra inferior tem 5 abas: Início (`/`), Transações (`/transacoes`), "+" (`/lancamento`), Contas do mês (`/contas`) e Análises (`/analises`). As contas manuais (corrente, poupança, cartão, carteira) ficam em Ajustes → Minhas contas (`/ajustes/contas`), no lugar da tela "Contas conectadas" do design.
+- **Roadmap:**
+  - PR A: fundação (projeto, PWA, design system, login/registro, layout, Docker/nginx, CI/CD).
+  - PR B: telas diárias (primeiro acesso com contas manuais e recorrências, Minhas contas, lançamento rápido, transações, Contas do mês com recorrências, dashboard). Gráficos em **SVG próprio** (sem Recharts).
+  - PR C: Análises, orçamentos, categorias e regras.
+- **Dev local:** `make front-dev` (Vite em :5173, com proxy de `/api`, `/admin` e `/static` para `localhost:8000`). `make up-api` sobe também o serviço `front` (imagem nginx de produção) em :8080.
+- **Deploy:**
+  - Serviço próprio no Easypanel (Build Path `/frontend`, Dockerfile, porta **8080**, `nginxinc/nginx-unprivileged`).
+  - O nginx (`frontend/nginx/`):
+    - serve o SPA (fallback para `index.html`; `/assets/*` com cache de 1 ano e `immutable`; `index.html`, `sw.js`, `manifest.webmanifest` e `versao.json` sem cache);
+    - aplica os cabeçalhos de segurança só nas rotas do app;
+    - faz proxy de `/api/`, `/admin/` e `/static/` para `API_UPSTREAM` (`http://<projeto>_<serviço>:8000`, resolvido em runtime pelo `NGINX_RESOLVER` 127.0.0.11);
+    - repassa `Host`, `X-Forwarded-For` (`$proxy_add_x_forwarded_for`) e `X-Forwarded-Proto` **vindo do Traefik** (não o `$scheme`, que é `http` e causaria loop de redirect).
+  - `/versao.json` traz o `GIT_SHA` (build arg, declarado depois do build para não invalidar o cache).
+  - CD: job `deploy-frontend` (push na `main` com mudança em `frontend/`, CI do frontend verde, **depois do job `deploy` da API** quando o backend também mudou). Ele chama o segredo `EASYPANEL_FRONTEND_DEPLOY_WEBHOOK` (sem o segredo, pula com aviso) e espera `${vars.FRONTEND_URL}/versao.json` responder o SHA, por até 10 min.
+
 ## Convenções de código
 
 - **Apps** ficam em `apps/<nome>/` com `name = "apps.<nome>"`. Cada app tem `models.py`, `serializers.py`, `views.py`, `urls.py`, `admin.py`, `services.py` (regras de negócio fora das views) e `tests/` (com `factories.py`).
@@ -121,7 +164,7 @@ App de finanças pessoais. Este repositório é **só a API**; o frontend é um 
 - **Lint:** ruff (`make lint` / `make format`), com linha de até 100 caracteres. O pre-commit roda ruff e checks básicos.
 - **Migrations:** sempre commitadas junto com o model. O CI falha se faltar migration (`makemigrations --check`).
 - **RLS (Supabase):** toda tabela do schema `public` tem `ENABLE ROW LEVEL SECURITY` sem policies, para bloquear a Data API (PostgREST/`anon`). Isso é aplicado pelo sinal `post_migrate` em `apps/core/rls.py` a cada `migrate` e cobre tabelas novas sozinho. **Não crie migration para isso, não crie policies e nunca use `FORCE ROW LEVEL SECURITY`**: o Django conecta como dono das tabelas, e o RLS sem FORCE não se aplica ao dono. O teste `apps/core/tests/test_rls.py` falha se alguma tabela ficar sem RLS. Em produção, confira com `manage.py verificar_rls`. A Data API deve ficar desligada no painel do Supabase.
-- **Fluxo:** branch `feat/...` ou `fix/...` a partir da `main`, commits pequenos, PR com descrição e `make lint` + `make test` verdes.
+- **Fluxo:** branch `feat/...` ou `fix/...` a partir da `main`, commits pequenos, PR com descrição e `make lint` + `make test` verdes (e `make front-lint` + `make front-test` quando mexer no frontend).
 
 ## Comandos (Makefile)
 
@@ -144,3 +187,8 @@ App de finanças pessoais. Este repositório é **só a API**; o frontend é um 
 | `manage.py vincular_item_pluggy <email> <item_id>` | Vincula um item da Pluggy a um usuário (exige `pode_conectar_banco`) |
 | `manage.py sincronizar_pluggy [--email] [--item]` | Sincroniza agora, sem a fila |
 | `manage.py agendar_sincronizacao` | Recria o agendamento diário (idempotente) |
+| `make front-install` | Dependências do frontend (`pnpm install --frozen-lockfile`) |
+| `make front-dev` | Frontend em :5173, com proxy para a API local |
+| `make front-test` / `make front-lint` | Vitest / ESLint + Prettier + `tsc` |
+| `make front-build` | Build de produção (`frontend/dist`) |
+| `make front-gen-api` | Regenera `frontend/src/api/schema.{yaml,d.ts}` a partir do backend |

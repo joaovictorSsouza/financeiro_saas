@@ -1,0 +1,72 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+
+import { cx } from './classes';
+
+type SheetProps = {
+  aberto: boolean;
+  aoFechar: () => void;
+  titulo: string;
+  children: ReactNode;
+  /** Ação à direita do título (ex.: "Salvar"). */
+  acao?: ReactNode;
+  className?: string;
+};
+
+/**
+ * Painel que sobe de baixo (bottom sheet), feito com <dialog> nativo: foco preso no painel,
+ * Esc fecha e o resto da página fica inerte.
+ */
+export function Sheet({ aberto, aoFechar, titulo, children, acao, className }: SheetProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialogo = ref.current;
+    if (!dialogo) return;
+    if (aberto && !dialogo.open) {
+      if (typeof dialogo.showModal === 'function') dialogo.showModal();
+      else dialogo.setAttribute('open', '');
+    } else if (!aberto && dialogo.open) {
+      if (typeof dialogo.close === 'function') dialogo.close();
+      else dialogo.removeAttribute('open');
+    }
+  }, [aberto]);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label={titulo}
+      onClose={aoFechar}
+      onCancel={(evento) => {
+        evento.preventDefault();
+        aoFechar();
+      }}
+      onClick={(evento) => {
+        // Toque no fundo escuro (fora do painel) fecha.
+        if (evento.target === evento.currentTarget) aoFechar();
+      }}
+      className={cx(
+        'fixed inset-x-0 top-auto bottom-0 m-0 max-h-[92dvh] w-full max-w-none overflow-y-auto',
+        'rounded-t-sheet bg-cartao px-5 pt-2.5 pb-safe text-texto backdrop:bg-sobreposicao/80',
+        className,
+      )}
+    >
+      {aberto && (
+        <div className="flex flex-col gap-4">
+          <span aria-hidden className="h-[5px] w-10 self-center rounded-full bg-borda-forte" />
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center">
+            <button
+              type="button"
+              onClick={aoFechar}
+              className="inline-flex min-h-11 items-center justify-self-start text-[15px] text-secundario"
+            >
+              Cancelar
+            </button>
+            <h2 className="text-base font-semibold">{titulo}</h2>
+            <div className="justify-self-end">{acao}</div>
+          </div>
+          {children}
+        </div>
+      )}
+    </dialog>
+  );
+}

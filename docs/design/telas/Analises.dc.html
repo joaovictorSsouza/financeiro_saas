@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Análises</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#0E1113}
+a{color:#C6F36B;text-decoration:none}a:hover{color:#E0FFA3}
+.num{font-family:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: #0E1113; color: #F2F4F3; font-family: Inter, ui-sans-serif, system-ui, sans-serif; padding: 60px 16px 100px; display: flex; flex-direction: column; gap: 14px">
+
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 0 4px">
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; font-family: 'Space Grotesk', sans-serif">Análises</h1>
+<div style="display: flex; background: #171B1F; border-radius: 12px; padding: 3px; gap: 2px">
+<button style="all: unset; height: 32px; padding: 0 10px; border-radius: 9px; background: #2A3036; font-size: 12px; font-weight: 600; display: flex; align-items: center">Mês</button>
+<button style="all: unset; height: 32px; padding: 0 10px; border-radius: 9px; font-size: 12px; color: #9AA3AB; display: flex; align-items: center">6 meses</button>
+<button style="all: unset; height: 32px; padding: 0 10px; border-radius: 9px; font-size: 12px; color: #9AA3AB; display: flex; align-items: center">Ano</button>
+</div>
+</div>
+
+<div style="background: #171B1F; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 12px; color: #9AA3AB">Novembro × outubro</span>
+<span style="font-size: 18px; font-weight: 600; line-height: 1.35">Você gastou <span class="num" style="color: #C6F36B">R$ 535 a menos</span>, principalmente em Alimentação.</span>
+</div>
+
+<div style="background: #171B1F; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; color: #9AA3AB"><span>Categoria</span><span>nov · vs out</span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; font-size: 13px"><span>Moradia</span><span class="num">R$ 2.100 <span style="color: #9AA3AB">0%</span></span></div><div style="height: 6px; border-radius: 3px; background: #242A30"><div style="width: 100%; height: 6px; border-radius: 3px; background: #C6F36B"></div></div></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; font-size: 13px"><span>Alimentação</span><span class="num">R$ 1.480 <span style="color: #C6F36B">−22%</span></span></div><div style="height: 6px; border-radius: 3px; background: #242A30"><div style="width: 70%; height: 6px; border-radius: 3px; background: #F3C96B"></div></div></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; font-size: 13px"><span>Transporte</span><span class="num">R$ 820 <span style="color: #FF8A6B">+9%</span></span></div><div style="height: 6px; border-radius: 3px; background: #242A30"><div style="width: 39%; height: 6px; border-radius: 3px; background: #6BC4F3"></div></div></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; font-size: 13px"><span>Lazer</span><span class="num">R$ 610 <span style="color: #FF8A6B">+15%</span></span></div><div style="height: 6px; border-radius: 3px; background: #242A30"><div style="width: 29%; height: 6px; border-radius: 3px; background: #B79BFF"></div></div></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; font-size: 13px"><span>Saúde</span><span class="num">R$ 450 <span style="color: #C6F36B">−5%</span></span></div><div style="height: 6px; border-radius: 3px; background: #242A30"><div style="width: 21%; height: 6px; border-radius: 3px; background: #FF8A6B"></div></div></div>
+</div>
+
+<div style="background: #171B1F; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px"><span style="font-size: 15px; font-weight: 600">Assinaturas detectadas</span><span class="num" style="font-size: 13px; color: #9AA3AB">R$ 181,70/mês</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; min-height: 40px; font-size: 14px; border-bottom: 1px solid #242A30"><span>Academia</span><span class="num">R$ 99,90</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; min-height: 40px; font-size: 14px; border-bottom: 1px solid #242A30"><span>Celular</span><span class="num">R$ 59,90</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; min-height: 40px; font-size: 14px"><span>Spotify</span><span class="num">R$ 21,90</span></div>
+</div>
+
+<nav style="position: absolute; left: 0; right: 0; bottom: 0; height: 92px; box-sizing: border-box; padding: 10px 12px 28px; background: rgba(23,27,31,.96); border-top: 1px solid #242A30; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; font-size: 10px">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #9AA3AB; min-height: 44px; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Início</a>
+<a href="Transacoes.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #9AA3AB; min-height: 44px; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 6h13M7 12h13M7 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Transações</a>
+<a href="Lancamento.dc.html" aria-label="Novo lançamento" style="justify-self: center; width: 52px; height: 52px; border-radius: 26px; background: #C6F36B; color: #0E1113; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+<a href="Contas.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #9AA3AB; min-height: 44px; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>Contas</a>
+<a href="Analises.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #C6F36B; min-height: 44px; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Análises</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
