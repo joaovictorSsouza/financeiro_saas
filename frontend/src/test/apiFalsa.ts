@@ -59,6 +59,7 @@ export function apiFalsa(rotas: Record<string, Rota>) {
       };
       chamadas.push(chamada);
       const resposta = await rota(chamada);
+      if (resposta instanceof Response) return resposta;
       if (resposta instanceof RespostaFalsa) {
         return new Response(JSON.stringify(resposta.corpo), {
           status: resposta.status,

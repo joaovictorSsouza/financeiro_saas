@@ -95,3 +95,16 @@ describe('cor salva x paleta do design', () => {
     expect(contraste('#000000', '#000000')).toBe(1);
   });
 });
+
+it('árvore completa inclui as desativadas, depois das ativas', () => {
+  const mapa = new MapaCategorias([
+    cat({ id: 'velha', nome: 'Antiga', ativa: false }),
+    cat({ id: 'ali', nome: 'Alimentação' }),
+    cat({ id: 'off', nome: 'Feira', categoria_pai: 'ali', ativa: false }),
+    cat({ id: 'mer', nome: 'Mercado', categoria_pai: 'ali' }),
+  ]);
+  expect(mapa.arvoreCompleta('gasto').map((g) => [g.raiz.id, g.filhas.map((f) => f.id)])).toEqual([
+    ['ali', ['mer', 'off']],
+    ['velha', []],
+  ]);
+});

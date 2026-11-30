@@ -171,6 +171,23 @@ export class MapaCategorias {
     return corSalvaValida(raiz.cor) ? raiz.cor : corPorNome(raiz.nome);
   }
 
+  /** Todas as raízes do tipo (ativas primeiro, depois as desativadas), com todas as
+   * subcategorias: a tela de categorias mostra também as desativadas. */
+  arvoreCompleta(tipo: TipoCategoria): { raiz: Categoria; filhas: Categoria[] }[] {
+    const doTipo = this.todas.filter((c) => (c.tipo ?? 'gasto') === tipo);
+    const ativasPrimeiro = (lista: Categoria[]) => {
+      const ordenadas = ordenarCategorias(lista);
+      return [
+        ...ordenadas.filter((c) => c.ativa !== false),
+        ...ordenadas.filter((c) => c.ativa === false),
+      ];
+    };
+    return ativasPrimeiro(doTipo.filter((c) => !c.categoria_pai)).map((raiz) => ({
+      raiz,
+      filhas: ativasPrimeiro(doTipo.filter((c) => c.categoria_pai === raiz.id)),
+    }));
+  }
+
   /** Raízes ativas do tipo, cada uma com as subcategorias ativas. */
   arvore(tipo: TipoCategoria): { raiz: Categoria; filhas: Categoria[] }[] {
     const ativas = this.todas.filter((c) => c.ativa !== false && (c.tipo ?? 'gasto') === tipo);

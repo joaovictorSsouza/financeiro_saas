@@ -2,6 +2,8 @@ import { createContext, use } from 'react';
 
 export type Aviso = {
   mensagem: string;
+  /** Segunda linha, discreta (ex.: o orçamento que passou de 80% ou de 100%). */
+  detalhe?: { texto: string; tom: 'alerta' | 'despesa' } | undefined;
   tom?: 'normal' | 'erro';
   acao?: { rotulo: string; aoTocar: () => void };
   /** Em ms; padrão 4 s (com ação: 8 s). */

@@ -27,6 +27,32 @@ function api() {
 }
 
 describe('Lançamento rápido', () => {
+  it('avisa discretamente quando o gasto faz a categoria passar do orçamento', async () => {
+    apiFalsa({
+      'GET /api/v1/contas/': () => pagina(CONTAS),
+      'GET /api/v1/categorias/': () => pagina(CATEGORIAS),
+      'POST /api/v1/transacoes/': ({ corpo }) =>
+        transacao({
+          id: 'nova',
+          ...(corpo as object),
+          alerta_orcamento: {
+            categoria: 'cat-ali',
+            nome: 'Alimentação',
+            percentual: 85.2,
+            faixa: 'alerta',
+          },
+        }),
+    });
+    abrir();
+    await userEvent.type(await screen.findByLabelText('Valor'), '100');
+    await userEvent.click(screen.getByRole('button', { name: 'Alimentação' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar gasto' }));
+    const aviso = await screen.findByRole('status');
+    expect(aviso).toHaveTextContent(/Gasto de R\$\s100,00 salvo/);
+    expect(aviso).toHaveTextContent('Alimentação chegou a 85% do orçamento do mês.');
+    expect(aviso).toHaveTextContent('Desfazer');
+  });
+
   it('salva um gasto em 2 toques depois do valor, com data de hoje e a conta padrão', async () => {
     const { de } = api();
     abrir();
