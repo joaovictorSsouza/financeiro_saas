@@ -3,10 +3,12 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 
 import { ProvedorAuth } from '@/auth/ProvedorAuth';
 import { RotaProtegida, RotaPublica } from '@/auth/Rotas';
+import { temSessao } from '@/auth/sessao';
 import { ProvedorAvisos } from '@/estado/ProvedorAvisos';
 import { ProvedorMes } from '@/estado/mes';
 import { ExigeContas } from '@/layout/ExigeContas';
 import { LayoutApp } from '@/layout/LayoutApp';
+import { persistirCache, restaurarCache } from '@/lib/cachePersistido';
 import { criarQueryClient } from '@/lib/queryClient';
 import { AvisoAtualizacao } from '@/pwa/AvisoAtualizacao';
 import { Ajustes } from '@/telas/Ajustes';
@@ -68,6 +70,10 @@ const router = createBrowserRouter([
 ]);
 
 const queryClient = criarQueryClient();
+// Abertura do app: mostra na hora os últimos dados salvos (se houver sessão) enquanto a
+// renovação do token e as consultas novas acontecem.
+if (temSessao()) restaurarCache(queryClient);
+persistirCache(queryClient, temSessao);
 
 export function App() {
   return (

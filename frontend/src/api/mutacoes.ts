@@ -1,19 +1,21 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
+import { mesDaData } from '@/lib/mes';
+
 import { api, type Esquemas } from './cliente';
 import { chaves } from './consultas';
 import { exigir } from './erros';
+import { dataNoCache, invalidarAposOcorrencia, invalidarAposTransacao } from './invalidacao';
 
 /**
  * Mutações e o que cada uma invalida. Uma transação mexe no saldo da conta (contas), nas
- * somas (dashboard) e pode quitar uma ocorrência (casamento): por isso invalida tudo isso.
+ * somas (dashboard) e pode quitar uma ocorrência (casamento), mas só dos meses envolvidos:
+ * veja `invalidacao.ts`.
  */
 function invalidar(cliente: QueryClient, ...grupos: (readonly string[])[]) {
   return Promise.all(grupos.map((queryKey) => cliente.invalidateQueries({ queryKey })));
 }
 
-const aposTransacao = (c: QueryClient) =>
-  invalidar(c, chaves.transacoes, chaves.contas, chaves.dashboard, chaves.ocorrencias);
 const aposRecorrencia = (c: QueryClient) =>
   invalidar(c, chaves.recorrencias, chaves.ocorrencias, chaves.dashboard);
 
@@ -47,7 +49,7 @@ export function useCriarTransacao() {
   return useMutation({
     mutationFn: async (dados: Esquemas['TransacaoRequest']) =>
       exigir(await api.POST('/api/v1/transacoes/', { body: dados })),
-    onSuccess: () => aposTransacao(cliente),
+    onSuccess: (criada) => invalidarAposTransacao(cliente, [criada.data], criada.id),
   });
 }
 
@@ -58,7 +60,14 @@ export function useEditarTransacao() {
       exigir(
         await api.PATCH('/api/v1/transacoes/{id}/', { params: { path: { id } }, body: dados }),
       ),
-    onSuccess: () => aposTransacao(cliente),
+    // A data anterior vem do cache, antes de a resposta mudar o mês.
+    onMutate: ({ id }) => ({ dataAnterior: dataNoCache(cliente, id) }),
+    onSuccess: (editada, _vars, contexto) =>
+      invalidarAposTransacao(
+        cliente,
+        contexto.dataAnterior ? [contexto.dataAnterior, editada.data] : [],
+        editada.id,
+      ),
   });
 }
 
@@ -71,7 +80,9 @@ export function useApagarTransacao() {
       });
       exigir({ data: undefined, error, response });
     },
-    onSuccess: () => aposTransacao(cliente),
+    onMutate: (id) => ({ data: dataNoCache(cliente, id) }),
+    onSuccess: (_r, id, contexto) =>
+      invalidarAposTransacao(cliente, contexto.data ? [contexto.data] : [], id),
   });
 }
 
@@ -118,7 +129,7 @@ export function useMarcarPaga() {
           body: dados,
         }),
       ),
-    onSuccess: () => invalidar(cliente, chaves.ocorrencias, chaves.dashboard),
+    onSuccess: (o) => invalidarAposOcorrencia(cliente, mesDaData(o.mes_referencia)),
   });
 }
 
@@ -127,6 +138,6 @@ export function useDesmarcar() {
   return useMutation({
     mutationFn: async (id: string) =>
       exigir(await api.POST('/api/v1/ocorrencias/{id}/desmarcar/', { params: { path: { id } } })),
-    onSuccess: () => invalidar(cliente, chaves.ocorrencias, chaves.dashboard),
+    onSuccess: (o) => invalidarAposOcorrencia(cliente, mesDaData(o.mes_referencia)),
   });
 }

@@ -52,7 +52,8 @@ export default defineConfig({
       },
       workbox: {
         // Só o shell do app vai para o cache. Respostas da API (dados financeiros) nunca
-        // passam pelo service worker: quem guarda dados é o TanStack Query, em memória.
+        // passam pelo service worker: quem guarda dados é o TanStack Query (em memória, com
+        // uma cópia curta no localStorage para a abertura: src/lib/cachePersistido.ts).
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,webmanifest}'],
         // As fontes trazem subsets que o app não usa; não vale baixar tudo na instalação.
         globIgnores: ['**/*-{cyrillic,cyrillic-ext,greek,greek-ext,vietnamese}-*.woff2'],

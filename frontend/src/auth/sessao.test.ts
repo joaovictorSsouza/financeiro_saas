@@ -133,6 +133,30 @@ describe('fetchAutenticado', () => {
     expect(chamadas).toHaveLength(2); // refresh + a própria requisição, sem 401 no meio
   });
 
+  it('abertura: as consultas esperam a única renovação e saem todas juntas', async () => {
+    localStorage.setItem(CHAVE_REFRESH, 'r1');
+    let liberarRefresh: () => void = () => undefined;
+    const refreshPendente = new Promise<void>((r) => (liberarRefresh = r));
+    const { chamadas, refreshes } = simularBackend(apiQueAceita('a2'), async () => {
+      await refreshPendente;
+      return json({ access: 'a2', refresh: 'r2' });
+    });
+
+    const caminhos = ['/api/v1/dashboard/resumo/', '/api/v1/ocorrencias/', '/api/v1/transacoes/'];
+    const respostas = Promise.all(caminhos.map((c) => fetchAutenticado(url(c))));
+    await Promise.resolve();
+    expect(chamadas).toHaveLength(1); // só o refresh no ar; as consultas esperam
+    liberarRefresh();
+
+    expect((await respostas).map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(refreshes()).toHaveLength(1);
+    expect(chamadas.slice(1).map((r) => r.headers.get('Authorization'))).toEqual([
+      'Bearer a2',
+      'Bearer a2',
+      'Bearer a2',
+    ]);
+  });
+
   it('refresh recusado encerra a sessão e avisa os ouvintes', async () => {
     definirTokens({ access: 'vencido', refresh: 'r1' });
     const ouvinte = vi.fn();

@@ -6,7 +6,7 @@ import { consultas, useMe, useOcorrencias } from '@/api/consultas';
 import { useMes } from '@/estado/useMes';
 import { useMapaCategorias } from '@/estado/useMapaCategorias';
 import { saudacao } from '@/lib/datas';
-import { Carregando, Erro, Esqueleto, TelaOffline } from '@/ui/Estados';
+import { Carregando, Erro, Esmaecido, Esqueleto, TelaOffline } from '@/ui/Estados';
 import { MesSeletor } from '@/ui/MesSeletor';
 
 import {
@@ -56,7 +56,7 @@ export function Inicio() {
       (o) => o.tipo !== 'receita' && o.status !== 'paga',
     ).length;
     conteudo = (
-      <>
+      <Esmaecido ativo={resumo.isPlaceholderData}>
         <CartaoDestaque resumo={dados} contasAPagar={contasAPagar} />
         <CartaoAlertas alertas={dados.alertas} />
         <CartoesReceitasDespesas resumo={dados} mes={mes} />
@@ -69,7 +69,7 @@ export function Inicio() {
           <Carregando linhas={1} />
         )}
         <CartaoMaioresGastos gastos={dados.maiores_gastos} mapa={mapa} />
-      </>
+      </Esmaecido>
     );
   }
 
