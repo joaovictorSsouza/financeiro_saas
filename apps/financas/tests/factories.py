@@ -70,9 +70,14 @@ class RegraCategoriaFactory(factory.django.DjangoModelFactory):
     prioridade = 0
 
 
+# Cadastro das recorrências nos testes: no mês do "hoje" fixo (20/11/2026).
+CADASTRO_PADRAO = datetime.datetime(2026, 11, 1, 12, tzinfo=datetime.UTC)
+
+
 class RecorrenciaFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = Recorrencia
+        skip_postgeneration_save = True  # o hook grava direto (update)
 
     usuario = factory.SubFactory(UsuarioFactory)
     tipo = Recorrencia.Tipo.CONTA
@@ -81,6 +86,16 @@ class RecorrenciaFactory(factory.django.DjangoModelFactory):
     dia_do_mes = 10
     categoria = factory.SubFactory(CategoriaFactory, usuario=factory.SelfAttribute("..usuario"))
     inicio = datetime.date(2026, 1, 1)
+
+    @factory.post_generation
+    def cadastrada_em(obj, create, extracted, **kwargs):
+        """O "hoje" dos testes é novembro de 2026 (fixture `hoje`). Sem isto, `criado_em` seria
+        o relógio real e, a partir de dezembro, o planejamento trataria novembro como
+        histórico (meses antes do cadastro da recorrência). Passe `cadastrada_em=` para mudar."""
+        if create:
+            valor = extracted or CADASTRO_PADRAO
+            Recorrencia.objects.filter(pk=obj.pk).update(criado_em=valor)
+            obj.criado_em = valor
 
 
 class OcorrenciaFactory(factory.django.DjangoModelFactory):
