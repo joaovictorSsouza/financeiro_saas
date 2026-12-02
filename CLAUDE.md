@@ -18,6 +18,10 @@ App de finanças pessoais em **monorepo**: a API (Django) fica na raiz e o front
 3. **Segredos só por variável de ambiente.** Nada de chave, senha ou token no código, nos testes de integração ou nos commits. `.env` nunca é commitado.
 4. **Toda funcionalidade nova vem com testes**, incluindo um teste que prova que um usuário **não acessa dados de outro** (listar, detalhar, editar e apagar recurso alheio → 404).
 5. **Código, nomes de models e campos em português sem acentos** (ex.: `transacao`, `categoria`, `valor_centavos`). Mensagens de commit no padrão **Conventional Commits em português** (ex.: `feat(transacoes): adiciona lancamento manual`).
+6. **Merge e deploy:**
+   - **Checks e merge em comandos separados.** Nunca encadeie a conferência dos checks e o merge no mesmo comando (nada de `gh pr checks --watch && gh pr merge`). Rode `gh pr checks N --watch`, leia o resultado e só então faça o merge, num comando à parte.
+   - **Check falhou: pare.** Mostre o log ao dono, mesmo que pareça falha de infraestrutura (ex.: erro de rede ao baixar uma imagem). Se parecer flaky, proponha `gh run rerun --failed` e espere a aprovação.
+   - **Versão da API × versão do frontend.** A da API sai em `/api/health/` (campo `versao`). O frontend tem o próprio `/versao.json`, que só muda quando `frontend/` muda. Não confunda os dois ao conferir o deploy.
 
 ## Stack e decisões já tomadas
 
