@@ -57,6 +57,7 @@ LOCAL_APPS = [
     "apps.accounts",
     "apps.financas",
     "apps.dashboard",
+    "apps.backup",
     "apps.bancos",
 ]
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -232,6 +233,17 @@ PLUGGY_WEBHOOK_SIGNING_SECRET = env("PLUGGY_WEBHOOK_SIGNING_SECRET", default="")
 # URL pública da API (https), usada para montar a URL do webhook no connect token.
 API_URL_PUBLICA = env("API_URL_PUBLICA", default="").rstrip("/")
 PLUGGY_DIAS_PRIMEIRA_SYNC = env.int("PLUGGY_DIAS_PRIMEIRA_SYNC", default=365)
+
+# --- Backup diário (apps.backup) -------------------------------------------------
+# Armazenamento compatível com S3 (Cloudflare R2, Backblaze B2, AWS S3). Sem estas
+# variáveis, o backup fica desligado (aviso no log). Só o worker precisa delas.
+BACKUP_S3_ENDPOINT = env("BACKUP_S3_ENDPOINT", default="")
+BACKUP_S3_BUCKET = env("BACKUP_S3_BUCKET", default="")
+BACKUP_S3_ACCESS_KEY_ID = env("BACKUP_S3_ACCESS_KEY_ID", default="")
+BACKUP_S3_SECRET_ACCESS_KEY = env("BACKUP_S3_SECRET_ACCESS_KEY", default="")
+BACKUP_S3_REGION = env("BACKUP_S3_REGION", default="auto")
+# Chave PÚBLICA do age (age1...). A privada fica só com o dono, fora do servidor.
+BACKUP_CHAVE_CRIPTOGRAFIA = env("BACKUP_CHAVE_CRIPTOGRAFIA", default="")
 
 # --- Fila de tarefas (django-q2, broker no próprio Postgres) ----------------------
 # Pensado para não pesar no pooler do Supabase: 1 worker e polling a cada 5 s. O cluster

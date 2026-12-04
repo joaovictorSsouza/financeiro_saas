@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 MANAGE := uv run python manage.py
 
-.PHONY: help setup up up-api down run worker sincronizar test lint format migrate makemigrations superuser convite shell \
+.PHONY: help setup up up-api down run worker sincronizar backup testar-backup test lint format migrate makemigrations superuser convite shell \
 	front-install front-dev front-test front-e2e front-lint front-format front-build front-gen-api
 
 help: ## Lista os comandos disponíveis
@@ -32,6 +32,12 @@ worker: ## Roda o worker da fila (django-q2): sincronizações e a rotina diári
 
 sincronizar: ## Sincroniza agora as conexões com a Pluggy (ex.: make sincronizar ARGS="--email x@y.com")
 	$(MANAGE) sincronizar_pluggy $(ARGS)
+
+backup: ## Faz o backup do banco agora (precisa das variáveis BACKUP_* no .env)
+	$(MANAGE) fazer_backup
+
+testar-backup: ## Backup e restauração de ponta a ponta em Docker (Postgres + S3 de teste)
+	scripts/testar_backup_local.sh
 
 test: ## Roda os testes
 	uv run pytest

@@ -106,6 +106,19 @@ jobs:
       - name: Build da imagem de produção
         run: docker build --build-arg GIT_SHA=${{ github.sha }} -t financeiro-api:ci .
 
+  # Backup de ponta a ponta: Postgres de origem e destino, S3 de teste (s3mock) e a imagem de
+  # produção. Faz o backup, confere que só sobe arquivo criptografado e restaura num banco
+  # vazio com o scripts/restaurar_backup.sh, comparando as contagens.
+  backup-e2e:
+    needs: mudancas
+    if: needs.mudancas.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Backup e restauração (scripts/testar_backup_local.sh)
+        run: scripts/testar_backup_local.sh
+
   # ---------------------------------------------------------------- Frontend (frontend/)
   front-lint:
     needs: mudancas
@@ -231,7 +244,7 @@ jobs:
   # CD: só depois de lint, testes e build verdes, e só em push na main.
   # Só quando o backend mudou.
   deploy:
-    needs: [mudancas, lint, test, docker, api-schema]
+    needs: [mudancas, lint, test, docker, api-schema, backup-e2e]
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.mudancas.outputs.backend == 'true'

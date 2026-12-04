@@ -286,6 +286,10 @@ Veja o [`.env.example`](.env.example), que documenta todas. As principais:
 | `API_URL_PUBLICA` | sim em prod | `https://app.seudominio.com.br` | Monta a URL do webhook no connect token (a API é acessada pelo domínio do app) |
 | `PLUGGY_DIAS_PRIMEIRA_SYNC` | não | `365` | Dias buscados na primeira sincronização de cada conta |
 | `Q_WORKERS` / `Q_POLL` / `Q_TIMEOUT` | não | `1` / `5` / `600` | Worker da fila: processos, intervalo de polling (s), tempo máximo de tarefa (s) |
+| `BACKUP_S3_ENDPOINT` / `BACKUP_S3_BUCKET` | sim, para o backup (só no worker) | `https://<conta>.r2.cloudflarestorage.com` / `financeiro-backups` | Bucket compatível com S3 (R2, B2, AWS). Sem as variáveis `BACKUP_*`, o backup fica desligado |
+| `BACKUP_S3_ACCESS_KEY_ID` / `BACKUP_S3_SECRET_ACCESS_KEY` | sim, para o backup | token do R2 (*Object Read & Write* no bucket) | Credenciais do bucket |
+| `BACKUP_S3_REGION` | não | `auto` | R2: `auto`; AWS/B2: a região do bucket |
+| `BACKUP_CHAVE_CRIPTOGRAFIA` | sim, para o backup | `age1...` | Chave **pública** do age. A privada fica só com o dono ([docs/backup.md](docs/backup.md)) |
 
 ### `DATABASE_URL` do Supabase
 
@@ -402,11 +406,23 @@ As sincronizações e a rotina diária rodam num **segundo serviço**, com a mes
 | API: gunicorn (`GUNICORN_WORKERS=2` × `GUNICORN_THREADS=4`) | até 8 |
 | Worker: sentinela/agendador + pusher + monitor + `Q_WORKERS=1` | cerca de 4 |
 | Console (`manage.py ...`) ou `migrate` do deploy, quando rodando | 1 |
-| **Total** | **até 13** |
+| `pg_dump` do backup diário (3h, por alguns segundos) | 1 |
+| **Total** | **até 13 (14 durante o backup)** |
 
 **Cabe no plano gratuito do Supabase?** Sim, com folga pequena. No **Session pooler** (porta 5432) cada conexão do cliente ocupa uma conexão do pool enquanto estiver aberta, então o limite que vale é o **Pool Size** do projeto, e não as 200 conexões de cliente do pooler nem as 60 diretas do compute Nano (gratuito). No Nano o Pool Size costuma ser 15 (13 ≤ 15), mas a documentação não fixa esse número: antes de mudar as threads, confira o valor em Supabase → *Database* → *Settings* → *Connection pooling* (*Pool Size*). Se estiver menor que 13, use `GUNICORN_THREADS=3` (6 + 4 + 1 = 11).
 
 Por que threads: o Início dispara umas 6 requisições em paralelo. Com 3 workers síncronos, metade esperava na fila. Com 2 × 4, as 8 são atendidas ao mesmo tempo, gastando a mesma memória de 2 processos. As conexões são reaproveitadas entre requisições (`DB_CONN_MAX_AGE=60`, com `CONN_HEALTH_CHECKS`), uma por thread. Com o polling a cada 5 s (`Q_POLL`), o worker faz uma consulta leve na fila a cada 5 segundos. Se faltar conexão (erro `max clients reached`), reduza `GUNICORN_THREADS` antes de mexer no worker.
+
+### Backup diário do banco
+
+Todo dia às 3h, o worker faz o `pg_dump` do `public`, criptografa com **age** (só a chave **pública** fica no servidor) e envia para um bucket S3 (Cloudflare R2). A retenção mantém os 30 mais recentes e o primeiro de cada mês por 12 meses. Se passar de 36 h sem backup, o Início avisa os superusuários. O passo a passo está em [docs/backup.md](docs/backup.md):
+
+1. criar o bucket e o token no R2;
+2. gerar o par de chaves no WSL;
+3. guardar a chave privada;
+4. colocar as variáveis `BACKUP_*` no worker;
+5. fazer o primeiro backup (`python manage.py fazer_backup` no Console do worker);
+6. testar a restauração (`scripts/restaurar_backup.sh`).
 
 ### Diagnóstico de latência
 

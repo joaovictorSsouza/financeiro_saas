@@ -26,3 +26,11 @@ PLUGGY_WEBHOOK_SECRET = "segredo-do-webhook-de-teste-com-tamanho-suficiente"  # 
 PLUGGY_WEBHOOK_SIGNING_SECRET = ""
 API_URL_PUBLICA = "https://api.exemplo.com"
 PLUGGY_DIAS_PRIMEIRA_SYNC = 365
+
+# Backup: desligado nos testes (cada teste liga com valores fictícios quando precisa).
+BACKUP_S3_ENDPOINT = ""
+BACKUP_S3_BUCKET = ""
+BACKUP_S3_ACCESS_KEY_ID = ""
+BACKUP_S3_SECRET_ACCESS_KEY = ""
+BACKUP_S3_REGION = "auto"
+BACKUP_CHAVE_CRIPTOGRAFIA = ""

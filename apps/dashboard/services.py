@@ -17,6 +17,7 @@ from django.db.models import F, Q, Sum
 from django.db.models.functions import Coalesce, TruncMonth
 from django.utils import timezone
 
+from apps.backup.services import alertas_do_backup
 from apps.bancos.models import ConexaoPluggy
 from apps.bancos.services.segredo import alertas_do_segredo
 from apps.financas.datas import primeiro_dia, somar_meses, ultimo_dia, ultimos_meses
@@ -312,7 +313,8 @@ def alertas(usuario, mes, hoje: datetime.date | None = None, conexoes=None) -> l
       vezes). Com a Pluggy, a sincronização já ignora sozinha quando a categoria do banco
       indica pagamento de fatura, então isto vira exceção (contas manuais, categoria nula).
     - Conexões com problema ou consentimento perto de vencer.
-    - Só para superusuários: client_secret da Pluggy vencendo ou vencido."""
+    - Só para superusuários: client_secret da Pluggy vencendo ou vencido e backup do banco
+      sem sucesso há mais de 36 h."""
     suspeitas = Transacao.objects.filter(
         usuario=usuario,
         conta__tipo=ContaFinanceira.Tipo.CORRENTE,
@@ -342,6 +344,7 @@ def alertas(usuario, mes, hoje: datetime.date | None = None, conexoes=None) -> l
     itens += _alertas_das_conexoes(usuario, conexoes, hoje)
     if getattr(usuario, "is_superuser", False):
         itens += alertas_do_segredo(hoje)
+        itens += alertas_do_backup()
     return itens
 
 
