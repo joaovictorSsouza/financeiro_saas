@@ -101,8 +101,8 @@ def test_acumula_os_meses_do_meio(usuario, contas, hoje):
 def test_informar_o_saldo_mantem_as_agendadas_de_fora(usuario, contas, hoje):
     lancar(usuario, contas.corrente, 10_000, d(2026, 11, 10), categoria=contas.gasto)
     lancar(usuario, contas.corrente, 30_000, d(2026, 11, 25), categoria=contas.gasto)
-    saldos.definir_saldo_hoje(contas.corrente, 200_000, hoje)
-    contas.corrente.save()
+    saldos.ajustar_saldo(contas.corrente, 200_000, hoje)
+    contas.corrente.refresh_from_db()
     assert saldos.saldo_hoje(contas.corrente, hoje) == 200_000
     assert fim(usuario, NOV, hoje)["saldo_fim"] == 170_000
 

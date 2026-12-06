@@ -6,6 +6,7 @@ from rest_framework import serializers
 from apps.core.api import CampoDoUsuario, validar_com_clean
 
 from .models import (
+    AjusteSaldo,
     Categoria,
     ContaFinanceira,
     Ocorrencia,
@@ -61,12 +62,27 @@ class CategoriaSerializer(serializers.ModelSerializer):
 
 class ContaFinanceiraSerializer(serializers.ModelSerializer):
     """`saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
-    Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
-    numa conta da Pluggy, o saldo vem do banco e não pode ser alterado."""
+
+    Na criação de uma conta manual, o saldo informado é o de hoje: vira a âncora, no início
+    de hoje (`data_ancora`). Depois, o saldo só muda por `POST /contas/{id}/ajustar-saldo/`
+    (que guarda o histórico): no PATCH, um `saldo_centavos` diferente do atual é recusado.
+    Numa conta da Pluggy, o saldo vem do banco."""
 
     manual = serializers.BooleanField(read_only=True)
     saldo_centavos = serializers.IntegerField(
-        required=False, help_text="Saldo de hoje, sem as transações agendadas."
+        required=False,
+        help_text=(
+            "Saldo de hoje, sem as transações agendadas. Só é gravado na criação; para mudar "
+            "depois, use ajustar-saldo."
+        ),
+    )
+    data_ancora = serializers.DateField(
+        read_only=True,
+        allow_null=True,
+        help_text=(
+            "Data do último ajuste de saldo (ou da criação): lançamentos com data anterior "
+            "já estão no saldo e não o alteram. Nulo: todos os lançamentos contam."
+        ),
     )
 
     class Meta:
@@ -77,6 +93,7 @@ class ContaFinanceiraSerializer(serializers.ModelSerializer):
             "tipo",
             "instituicao",
             "saldo_centavos",
+            "data_ancora",
             "limite_centavos",
             "dia_fechamento",
             "dia_vencimento",
@@ -92,19 +109,24 @@ class ContaFinanceiraSerializer(serializers.ModelSerializer):
             "dia_vencimento": {"min_value": 1, "max_value": 31},
         }
 
-    def to_representation(self, instance):
-        dados = super().to_representation(instance)
+    def _saldo_atual(self, instance) -> int:
         saldo = getattr(instance, "saldo_hoje", None)
         if saldo is None:
             saldo = saldos.saldo_hoje(instance, timezone.localdate())
-        dados["saldo_centavos"] = saldo
+        return saldo
+
+    def to_representation(self, instance):
+        dados = super().to_representation(instance)
+        dados["saldo_centavos"] = self._saldo_atual(instance)
         return dados
 
     def validate_saldo_centavos(self, valor):
         atual = self.instance
-        if atual and not atual.manual and valor != atual.saldo_centavos:
+        if atual is None or valor == self._saldo_atual(atual):
+            return valor
+        if not atual.manual:
             raise serializers.ValidationError("O saldo de uma conta conectada vem do banco.")
-        return valor
+        raise serializers.ValidationError('Para mudar o saldo, use "Ajustar saldo".')
 
     def validate(self, attrs):
         modelo = {k: v for k, v in attrs.items() if k != "saldo_centavos"}
@@ -117,22 +139,15 @@ class ContaFinanceiraSerializer(serializers.ModelSerializer):
         validar_com_clean(self, modelo, ContaFinanceira)
         return attrs
 
-    def _aplicar_saldo(self, instancia, attrs):
-        if "saldo_centavos" not in attrs:
-            return
-        saldo = attrs.pop("saldo_centavos")
-        if instancia.manual:
-            saldos.definir_saldo_hoje(instancia, saldo, timezone.localdate())
-
     def create(self, validated_data):
         saldo = validated_data.pop("saldo_centavos", 0)
         instancia = ContaFinanceira(**validated_data)
-        instancia.saldo_inicial_centavos = saldo  # conta nova: ainda sem transações
+        saldos.ancorar_conta_nova(instancia, saldo, timezone.localdate())
         instancia.save()
         return instancia
 
     def update(self, instance, validated_data):
-        self._aplicar_saldo(instance, validated_data)
+        validated_data.pop("saldo_centavos", None)  # igual ao atual (validado acima)
         instance = super().update(instance, validated_data)
         # O saldo anotado na consulta é de antes da mudança: recalcula na resposta.
         instance.__dict__.pop("saldo_hoje", None)
@@ -588,6 +603,29 @@ class TransferenciaSerializer(serializers.Serializer):
 class TransferenciaCriadaSerializer(serializers.Serializer):
     saida = TransacaoSerializer()
     entrada = TransacaoSerializer()
+
+
+class AjustarSaldoSerializer(serializers.Serializer):
+    saldo_centavos = serializers.IntegerField(
+        help_text="O saldo real de hoje, como está no banco (centavos; negativo é permitido)."
+    )
+
+
+class AjusteSaldoSerializer(serializers.ModelSerializer):
+    diferenca_centavos = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = AjusteSaldo
+        fields = (
+            "id",
+            "criado_em",
+            "conta",
+            "data",
+            "saldo_anterior_centavos",
+            "saldo_novo_centavos",
+            "diferenca_centavos",
+        )
+        read_only_fields = fields
 
 
 class FaturaSerializer(serializers.Serializer):
