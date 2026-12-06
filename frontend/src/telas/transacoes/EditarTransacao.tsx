@@ -5,6 +5,7 @@ import type { Esquemas } from '@/api/cliente';
 import type { Conta, Transacao } from '@/api/consultas';
 import { ErroApi, errosDeCampo, mensagemAmigavel } from '@/api/erros';
 import { useApagarTransacao, useEditarTransacao } from '@/api/mutacoes';
+import { ERRO_NO_FORMULARIO } from '@/api/sincronizacao';
 import { useAvisar } from '@/estado/contextoAvisos';
 import type { MapaCategorias } from '@/lib/categorias';
 import { contasAtivas } from '@/lib/contas';
@@ -41,8 +42,8 @@ type Patch = Esquemas['PatchedTransacaoRequest'];
  * data valem para as duas pernas, e apagar remove as duas.
  */
 export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Props) {
-  const editar = useEditarTransacao();
-  const apagar = useApagarTransacao();
+  const editar = useEditarTransacao(ERRO_NO_FORMULARIO);
+  const apagar = useApagarTransacao(ERRO_NO_FORMULARIO);
   const avisar = useAvisar();
   const oferecerRegra = useOferecerRegra(mapa);
   const parte = Boolean(t.transacao_pai);

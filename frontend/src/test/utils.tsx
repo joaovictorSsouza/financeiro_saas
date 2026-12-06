@@ -6,6 +6,8 @@ import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-rout
 import { ContextoAutenticacao, type ContextoAuth } from '@/auth/contexto';
 import { ProvedorAvisos } from '@/estado/ProvedorAvisos';
 import { ProvedorMes } from '@/estado/mes';
+import { Sincronizacao } from '@/layout/Sincronizacao';
+import { criarQueryClient } from '@/lib/queryClient';
 
 export function authFalsa(parcial: Partial<ContextoAuth> = {}): ContextoAuth {
   return {
@@ -17,20 +19,20 @@ export function authFalsa(parcial: Partial<ContextoAuth> = {}): ContextoAuth {
   };
 }
 
-/** Renderiza rotas com router em memória, QueryClient novo, auth falsa, mês e avisos. */
+/** Renderiza rotas com router em memória, QueryClient novo (o do app, com a sincronização
+ * depois das escritas, sem retry e sem o prefetch das abas), auth falsa, mês e avisos. */
 export function renderizarRotas(
   rotas: RouteObject[],
   { inicial = '/', auth = authFalsa() }: { inicial?: string; auth?: ContextoAuth } = {},
 ) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const queryClient = criarQueryClient({ retry: false });
   const router = createMemoryRouter(rotas, { initialEntries: [inicial] });
   const resultado = render(
     <QueryClientProvider client={queryClient}>
       <ContextoAutenticacao value={auth}>
         <ProvedorMes>
           <ProvedorAvisos>
+            <Sincronizacao prefetch={false} />
             <RouterProvider router={router} />
           </ProvedorAvisos>
         </ProvedorMes>

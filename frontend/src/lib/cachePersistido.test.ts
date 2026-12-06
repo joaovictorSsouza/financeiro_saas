@@ -13,6 +13,7 @@ const semSessao = () => false;
 
 function clienteComDados() {
   const cliente = new QueryClient();
+  cliente.setQueryData(['me'], { id: 'u1', nome: 'Ana' });
   cliente.setQueryData(['dashboard', 'resumo', '2026-11'], { saldo_atual: 123 });
   cliente.setQueryData(['contas'], [{ id: 'c1' }]);
   cliente.setQueryData(['outro-assunto'], { nao: 'salva' });
@@ -61,10 +62,48 @@ describe('cache persistido', () => {
   it('grava sozinho depois de uma consulta bem-sucedida', async () => {
     const cliente = new QueryClient();
     const desligar = persistirCache(cliente, comSessao);
-    await cliente.query({ queryKey: ['me'], queryFn: () => ({ nome: 'Ana' }) });
+    await cliente.query({ queryKey: ['me'], queryFn: () => ({ id: 'u1', nome: 'Ana' }) });
     await vi.waitFor(() => expect(localStorage.getItem('financeiro.cache')).not.toBeNull(), {
       timeout: 2000,
     });
+    desligar();
+  });
+
+  it('restaura tudo como velho: a tela mostra e busca de novo, mesmo com cópia recente', () => {
+    gravarCacheAgora(clienteComDados(), comSessao);
+    const novo = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } });
+    restaurarCache(novo);
+    const resumo = novo.getQueryCache().find({ queryKey: ['dashboard', 'resumo', '2026-11'] });
+    expect(resumo?.state.isInvalidated).toBe(true);
+    expect(resumo?.isStaleByTime(60_000)).toBe(true);
+  });
+
+  it('sem saber de quem são os dados, não grava', () => {
+    const cliente = clienteComDados();
+    cliente.removeQueries({ queryKey: ['me'] });
+    gravarCacheAgora(cliente, comSessao);
+    expect(localStorage.getItem('financeiro.cache')).toBeNull();
+  });
+
+  it('cópia de outro usuário: apaga e recomeça as consultas', async () => {
+    gravarCacheAgora(clienteComDados(), comSessao);
+    const novo = new QueryClient();
+    restaurarCache(novo);
+    const desligar = persistirCache(novo, comSessao);
+    await novo.query({ queryKey: ['me'], queryFn: () => ({ id: 'u2', nome: 'Bia' }) });
+    expect(localStorage.getItem('financeiro.cache')).toBeNull();
+    expect(novo.getQueryData(['dashboard', 'resumo', '2026-11'])).toBeUndefined();
+    expect(novo.getQueryData(['contas'])).toBeUndefined();
+    desligar();
+  });
+
+  it('cópia do mesmo usuário continua', async () => {
+    gravarCacheAgora(clienteComDados(), comSessao);
+    const novo = new QueryClient();
+    restaurarCache(novo);
+    const desligar = persistirCache(novo, comSessao);
+    await novo.query({ queryKey: ['me'], queryFn: () => ({ id: 'u1', nome: 'Ana' }) });
+    expect(novo.getQueryData(['contas'])).toEqual([{ id: 'c1' }]);
     desligar();
   });
 });

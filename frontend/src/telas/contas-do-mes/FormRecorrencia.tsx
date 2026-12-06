@@ -5,6 +5,7 @@ import type { Recorrencia } from '@/api/consultas';
 import { useContas } from '@/api/consultas';
 import { ErroApi, errosDeCampo, mensagemAmigavel } from '@/api/erros';
 import { useCriarRecorrencia, useEditarRecorrencia } from '@/api/mutacoes';
+import { ERRO_NO_FORMULARIO } from '@/api/sincronizacao';
 import { useMapaCategorias } from '@/estado/useMapaCategorias';
 import type { MapaCategorias } from '@/lib/categorias';
 import { contasAtivas } from '@/lib/contas';
@@ -79,8 +80,8 @@ function FormRecorrenciaCarregado({
   mapa,
 }: Props & { mapa: MapaCategorias }) {
   const { data: contas = [] } = useContas();
-  const criar = useCriarRecorrencia();
-  const editar = useEditarRecorrencia();
+  const criar = useCriarRecorrencia(ERRO_NO_FORMULARIO);
+  const editar = useEditarRecorrencia(ERRO_NO_FORMULARIO);
 
   const [tipo, setTipo] = useState<TipoRecorrencia>(
     recorrencia?.tipo ?? predefinicao?.tipo ?? 'conta',

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import type { OrcamentoDoMes } from '@/api/consultas';
 import { ErroApi, errosDeCampo, mensagemAmigavel } from '@/api/erros';
 import { useApagarOrcamento, useCriarOrcamento, useEditarOrcamento } from '@/api/mutacoes';
+import { ERRO_NO_FORMULARIO } from '@/api/sincronizacao';
 import { MapaCategorias } from '@/lib/categorias';
 import { rotuloMes, type Mes } from '@/lib/mes';
 import { AvatarCategoria } from '@/ui/AvatarCategoria';
@@ -24,9 +25,9 @@ type Props = {
 
 /** Limite mensal de uma categoria de gasto no mês escolhido, com "repetir nos próximos meses". */
 export function FormOrcamento({ mapa, mes, orcamento, jaOrcadas, aoConcluir }: Props) {
-  const criar = useCriarOrcamento();
-  const editar = useEditarOrcamento();
-  const apagar = useApagarOrcamento();
+  const criar = useCriarOrcamento(ERRO_NO_FORMULARIO);
+  const editar = useEditarOrcamento(ERRO_NO_FORMULARIO);
+  const apagar = useApagarOrcamento(ERRO_NO_FORMULARIO);
   const [categoria, setCategoria] = useState<string | null>(orcamento?.categoria ?? null);
   const [limite, setLimite] = useState<number | null>(orcamento?.limite_centavos ?? null);
   const [repetir, setRepetir] = useState(!orcamento);

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { consultas, type Conta } from '@/api/consultas';
 import { ErroApi, errosDeCampo, mensagemAmigavel } from '@/api/erros';
 import { useTransferir } from '@/api/mutacoes';
+import { ERRO_NO_FORMULARIO } from '@/api/sincronizacao';
 import { useAvisar } from '@/estado/contextoAvisos';
 import { contaPadrao, ehCartao, faturaDoCartao, gravarUltimaConta } from '@/lib/contas';
 import { dataCurta, hojeISO } from '@/lib/datas';
@@ -46,7 +47,7 @@ function Formulario({
   valorPadrao,
   vencimento,
 }: Props & { valorPadrao: number | null; vencimento: string | undefined }) {
-  const transferir = useTransferir();
+  const transferir = useTransferir(ERRO_NO_FORMULARIO);
   const avisar = useAvisar();
   const origens = contas.filter((c) => c.ativa !== false && !ehCartao(c));
   const [origem, setOrigem] = useState(() => {

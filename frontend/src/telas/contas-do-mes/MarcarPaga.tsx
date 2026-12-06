@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Conta, Ocorrencia, Recorrencia } from '@/api/consultas';
 import { mensagemAmigavel } from '@/api/erros';
 import { useApagarTransacao, useCriarTransacao, useDesmarcar, useMarcarPaga } from '@/api/mutacoes';
+import { ERRO_NO_FORMULARIO } from '@/api/sincronizacao';
 import { useAvisar } from '@/estado/contextoAvisos';
 import { contaPadrao, contasAtivas, gravarUltimaConta } from '@/lib/contas';
 import { diaMes, hojeISO } from '@/lib/datas';
@@ -30,8 +31,9 @@ type MarcarProps = {
  * Se o pagamento já foi lançado, dá para só marcar.
  */
 export function MarcarPaga({ ocorrencia, recorrencia, contas, aoConcluir }: MarcarProps) {
-  const criar = useCriarTransacao();
-  const marcar = useMarcarPaga();
+  // O lançamento é um passo antes de marcar: a espera pelos dados novos fica para o fim.
+  const criar = useCriarTransacao({ erroTratado: true, esperar: false });
+  const marcar = useMarcarPaga(ERRO_NO_FORMULARIO);
   const avisar = useAvisar();
   const receita = ocorrencia.tipo === 'receita';
   const [lancar, setLancar] = useState(true);
@@ -148,8 +150,8 @@ type DesmarcarProps = { ocorrencia: Ocorrencia; aoConcluir: () => void };
 
 /** Voltar para "a pagar". Se havia lançamento vinculado, oferece apagá-lo junto. */
 export function Desmarcar({ ocorrencia, aoConcluir }: DesmarcarProps) {
-  const desmarcar = useDesmarcar();
-  const apagar = useApagarTransacao();
+  const desmarcar = useDesmarcar(ERRO_NO_FORMULARIO);
+  const apagar = useApagarTransacao(ERRO_NO_FORMULARIO);
   const avisar = useAvisar();
   const [erro, setErro] = useState<string | null>(null);
   const receita = ocorrencia.tipo === 'receita';
