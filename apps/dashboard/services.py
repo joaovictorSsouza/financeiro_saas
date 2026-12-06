@@ -32,7 +32,7 @@ from apps.financas.services.orcamentos import progresso as progresso_dos_orcamen
 from apps.financas.services.orcamentos import sinal_de_gasto
 from apps.financas.services.texto import normalizar
 
-from .projecao import Planejamento, janela_para
+from .projecao import Planejamento, classe_da_transacao, grupo_da_agendada, janela_para
 
 DIAS_PROXIMAS_CONTAS = 7
 DIAS_AVISO_CONSENTIMENTO = 15
@@ -307,6 +307,25 @@ def _alertas_das_conexoes(usuario, conexoes: list[dict], hoje: datetime.date) ->
     return itens
 
 
+def alertas_de_contas_inativas(planejamento) -> list[dict]:
+    """Conta desativada com lançamento nos últimos 30 dias: os lançamentos dela não entram
+    no saldo nem na projeção, e isso não pode acontecer em silêncio."""
+    return [
+        {
+            "tipo": "lancamento_em_conta_inativa",
+            "mensagem": (
+                f"A conta “{planejamento.inativas[conta]}” está desativada e tem lançamento "
+                f"em {data:%d/%m}, que não entra no saldo. Reative a conta se ela ainda é usada."
+            ),
+            "transacao": None,
+            "conta": conta,
+        }
+        for conta, data in sorted(
+            planejamento.inativas_com_lancamento_recente.items(), key=lambda item: item[1]
+        )
+    ]
+
+
 def alertas(usuario, mes, hoje: datetime.date | None = None, conexoes=None) -> list[dict]:
     """- Possível pagamento de fatura na corrente sem `ignorada` (contaria a despesa duas
       vezes). Com a Pluggy, a sincronização já ignora sozinha quando a categoria do banco
@@ -354,6 +373,12 @@ def meses_ate(hoje: datetime.date, ate: datetime.date) -> list[datetime.date]:
     return meses
 
 
+def _grupo_da_ocorrencia(o: dict) -> str:
+    if o["tipo"] == Recorrencia.Tipo.RECEITA:
+        return "a_receber"
+    return "atrasadas" if o["atrasada_de_mes_anterior"] else "contas_do_mes"
+
+
 def fim_do_mes(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> dict:
     """O que entrou no cálculo do fim do mês (a lista que abre ao tocar no card)."""
     hoje = hoje or timezone.localdate()
@@ -374,6 +399,7 @@ def fim_do_mes(usuario, mes: datetime.date, hoje: datetime.date | None = None) -
                 data__lte=fim,
             )
             .exclude(conta__tipo=ContaFinanceira.Tipo.CARTAO_CREDITO)
+            .annotate(classe=classe_da_transacao(usuario))
             .values(
                 "pk",
                 "data",
@@ -383,13 +409,20 @@ def fim_do_mes(usuario, mes: datetime.date, hoje: datetime.date | None = None) -
                 "conta",
                 "ignorada",
                 "transferencia",
+                "classe",
             )
             .order_by("data", "criado_em")
         )
     return {
         "detalhamento": planejamento.detalhamento(mes),
+        "posicao": planejamento.posicao(mes),
         "agendadas": [
-            {**t, "transacao": t.pop("pk"), "transferencia": t["transferencia"] is not None}
+            {
+                **t,
+                "transacao": t.pop("pk"),
+                "transferencia": t["transferencia"] is not None,
+                "grupo": grupo_da_agendada(t.pop("classe"), t["tipo"]),
+            }
             for t in agendadas
         ],
         "ocorrencias": [
@@ -401,6 +434,7 @@ def fim_do_mes(usuario, mes: datetime.date, hoje: datetime.date | None = None) -
                 "vencimento": o["vencimento"],
                 "valor_centavos": o["valor_centavos"],
                 "atrasada_de_mes_anterior": o["atrasada_de_mes_anterior"],
+                "grupo": _grupo_da_ocorrencia(o),
             }
             for o in planejamento.ocorrencias_do_detalhamento(mes)
         ],
@@ -458,7 +492,8 @@ def resumo(usuario, mes: datetime.date, hoje: datetime.date | None = None) -> di
             usuario, movimento.realizado, movimento.previsto, categorias, mes
         ),
         "maiores_gastos": maiores_gastos(do_mes),
-        "alertas": alertas(usuario, mes, hoje, conexoes),
+        "alertas": alertas_de_contas_inativas(planejamento) + alertas(usuario, mes, hoje, conexoes),
+        "posicao": planejamento.posicao(mes),
         "ultima_sincronizacao": ultima_sincronizacao(conexoes),
         "conexoes_bancarias": conexoes,
     }

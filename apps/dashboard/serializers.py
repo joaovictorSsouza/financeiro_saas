@@ -6,6 +6,8 @@ from apps.financas.services.orcamentos import Faixa
 
 from .projecao import TIPOS_DE_MES
 
+GRUPOS = ["contas_do_mes", "atrasadas", "gastos_futuros", "faturas", "a_receber", "outros"]
+
 
 class ComparacaoSerializer(serializers.Serializer):
     anterior = serializers.IntegerField()
@@ -72,6 +74,12 @@ class AlertaSerializer(serializers.Serializer):
     tipo = serializers.CharField()
     mensagem = serializers.CharField()
     transacao = serializers.UUIDField(allow_null=True)
+    conta = serializers.UUIDField(
+        allow_null=True,
+        required=False,
+        default=None,
+        help_text="Conta do alerta (ex.: lancamento_em_conta_inativa, para reativar).",
+    )
 
 
 class ConexaoBancariaSerializer(serializers.Serializer):
@@ -120,6 +128,54 @@ class DetalhamentoFimDoMesSerializer(serializers.Serializer):
     a_receber = serializers.IntegerField()
 
 
+class ComprometidoSerializer(serializers.Serializer):
+    contas_do_mes = serializers.IntegerField(help_text="Contas fixas do mês ainda não pagas.")
+    atrasadas = serializers.IntegerField(
+        help_text="Contas fixas de meses anteriores não pagas (só no mês atual; só a partir do "
+        "mês em que a conta fixa foi cadastrada)."
+    )
+    gastos_futuros = serializers.IntegerField(
+        help_text="Saídas agendadas (data futura) no mês, nas contas que não são cartão."
+    )
+    faturas = serializers.IntegerField(
+        help_text="Faturas de cartão em aberto que vencem no mês + pagamentos de fatura agendados."
+    )
+
+
+class PosicaoSerializer(serializers.Serializer):
+    """Quanto posso gastar de verdade. Mês atual: disponivel = saldo_atual -
+    comprometido_total, e fim_do_mes_projetado = disponivel + a_receber + outros. Mês futuro:
+    fim_do_mes_projetado = saldo_inicio - comprometido_total + a_receber + outros (sem
+    disponível). Mês passado: só o realizado (comprometido e a receber zerados)."""
+
+    mes = serializers.DateField()
+    tipo = serializers.ChoiceField(choices=["passado", "atual", "futuro"])
+    saldo_atual = serializers.IntegerField(
+        help_text="Na conta hoje: âncora + lançamentos com data <= hoje (fuso de São Paulo) "
+        "das contas ativas que não são cartão."
+    )
+    saldo_inicio = serializers.IntegerField(help_text="Fim do mês anterior (real ou projetado).")
+    inicio_estimado_ate = serializers.DateField(
+        allow_null=True,
+        help_text="Se preenchido, o saldo do início foi reconstruído para trás a partir dos "
+        "lançamentos, a partir do saldo informado nesta data: só está certo se tudo foi lançado.",
+    )
+    comprometido = ComprometidoSerializer()
+    comprometido_total = serializers.IntegerField(help_text="Já reservado: o que vou pagar.")
+    a_receber = serializers.IntegerField(
+        help_text="Receitas previstas pendentes e entradas agendadas. Não entram no disponível."
+    )
+    outros = serializers.IntegerField(
+        help_text="Transferências agendadas entre contas próprias (normalmente zero)."
+    )
+    disponivel = serializers.IntegerField(
+        allow_null=True, help_text="Só no mês atual: saldo_atual - comprometido_total."
+    )
+    fim_do_mes_projetado = serializers.IntegerField(
+        help_text="Igual a fim_do_mes.saldo_fim (real em mês passado)."
+    )
+
+
 class ProjecaoMesSerializer(serializers.Serializer):
     mes = serializers.DateField()
     saldo_fim = serializers.IntegerField()
@@ -135,6 +191,9 @@ class AgendadaSerializer(serializers.Serializer):
     conta = serializers.UUIDField()
     ignorada = serializers.BooleanField()
     transferencia = serializers.BooleanField()
+    grupo = serializers.ChoiceField(
+        choices=GRUPOS, help_text="Onde entra na posição (comprometido, a receber ou outros)."
+    )
 
 
 class OcorrenciaPrevistaSerializer(serializers.Serializer):
@@ -145,6 +204,7 @@ class OcorrenciaPrevistaSerializer(serializers.Serializer):
     vencimento = serializers.DateField()
     valor_centavos = serializers.IntegerField()
     atrasada_de_mes_anterior = serializers.BooleanField()
+    grupo = serializers.ChoiceField(choices=GRUPOS)
 
 
 class FaturaPrevistaSerializer(serializers.Serializer):
@@ -159,6 +219,7 @@ class FaturaPrevistaSerializer(serializers.Serializer):
 
 class FimDoMesSerializer(serializers.Serializer):
     detalhamento = DetalhamentoFimDoMesSerializer()
+    posicao = PosicaoSerializer()
     agendadas = AgendadaSerializer(many=True)
     ocorrencias = OcorrenciaPrevistaSerializer(many=True)
     faturas = FaturaPrevistaSerializer(many=True)
@@ -183,6 +244,7 @@ class ResumoSerializer(serializers.Serializer):
         help_text="Igual a fim_do_mes.saldo_fim: projetado (mês atual ou futuro) ou real."
     )
     fim_do_mes = DetalhamentoFimDoMesSerializer()
+    posicao = PosicaoSerializer()
     proximos_meses = ProjecaoMesSerializer(many=True)
     gastos_por_categoria = GastoCategoriaSerializer(many=True)
     proximas_contas = ProximaContaSerializer(many=True)
