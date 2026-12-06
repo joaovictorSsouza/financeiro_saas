@@ -8,8 +8,9 @@ import { ProvedorAvisos } from '@/estado/ProvedorAvisos';
 import { ProvedorMes } from '@/estado/mes';
 import { ExigeContas } from '@/layout/ExigeContas';
 import { LayoutApp } from '@/layout/LayoutApp';
+import { Sincronizacao } from '@/layout/Sincronizacao';
 import { persistirCache, restaurarCache } from '@/lib/cachePersistido';
-import { criarQueryClient } from '@/lib/queryClient';
+import { acompanharVoltaDoSegundoPlano, criarQueryClient } from '@/lib/queryClient';
 import { AvisoAtualizacao } from '@/pwa/AvisoAtualizacao';
 import { Ajustes } from '@/telas/ajustes/Ajustes';
 import { Categorias } from '@/telas/ajustes/Categorias';
@@ -80,6 +81,8 @@ const queryClient = criarQueryClient();
 // renovação do token e as consultas novas acontecem.
 if (temSessao()) restaurarCache(queryClient);
 persistirCache(queryClient, temSessao);
+// Ao voltar do segundo plano (visibilitychange e pageshow), a tela busca de novo.
+acompanharVoltaDoSegundoPlano();
 
 export function App() {
   return (
@@ -87,6 +90,7 @@ export function App() {
       <ProvedorAuth>
         <ProvedorMes>
           <ProvedorAvisos>
+            <Sincronizacao />
             <RouterProvider router={router} />
             <AvisoAtualizacao />
           </ProvedorAvisos>

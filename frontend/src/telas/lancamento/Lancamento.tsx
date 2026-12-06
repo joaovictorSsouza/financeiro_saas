@@ -5,6 +5,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useContas, type Conta } from '@/api/consultas';
 import { mensagemAmigavel } from '@/api/erros';
 import { useApagarTransacao, useCriarTransacao } from '@/api/mutacoes';
+import { ERRO_NO_FORMULARIO } from '@/api/sincronizacao';
 import { useAvisar } from '@/estado/contextoAvisos';
 import { useMapaCategorias } from '@/estado/useMapaCategorias';
 import type { MapaCategorias } from '@/lib/categorias';
@@ -109,7 +110,7 @@ function FormLancamento({
   aoConcluir: () => void;
 }) {
   const [parametros] = useSearchParams();
-  const criar = useCriarTransacao();
+  const criar = useCriarTransacao(ERRO_NO_FORMULARIO);
   const apagar = useApagarTransacao();
   const avisar = useAvisar();
   const [tipo, setTipo] = useState<Tipo>(
@@ -154,7 +155,7 @@ function FormLancamento({
           aoTocar: () =>
             apagar.mutate(criada.id, {
               onSuccess: () => avisar({ mensagem: 'Lançamento desfeito.' }),
-              onError: (e) => avisar({ mensagem: mensagemAmigavel(e), tom: 'erro' }),
+              // Falhou: o aviso vermelho global (MutationCache) avisa.
             }),
         },
       });

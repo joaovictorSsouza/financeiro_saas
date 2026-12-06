@@ -2,7 +2,6 @@ import { ArrowDown, ArrowUp, ListOrdered, Plus } from 'lucide-react';
 import { useState } from 'react';
 
 import { useRegras, type Regra } from '@/api/consultas';
-import { mensagemAmigavel } from '@/api/erros';
 import { useAplicarRegras, useReordenarRegras } from '@/api/mutacoes';
 import { useAvisar } from '@/estado/contextoAvisos';
 import { useMapaCategorias } from '@/estado/useMapaCategorias';
@@ -35,9 +34,8 @@ export function Regras() {
   const regras = ordenarRegras(consulta.data ?? []);
 
   const mover = (indice: number, sentido: -1 | 1) => {
-    reordenar.mutate(moverRegra(regras, indice, sentido), {
-      onError: (e) => avisar({ mensagem: mensagemAmigavel(e), tom: 'erro' }),
-    });
+    // Falhou: a ordem volta e o aviso vermelho global (MutationCache) avisa.
+    reordenar.mutate(moverRegra(regras, indice, sentido));
   };
 
   const aplicarExistentes = () => {
@@ -49,7 +47,6 @@ export function Regras() {
               ? 'Nenhuma transação mudou de categoria.'
               : `${String(alteradas)} ${alteradas === 1 ? 'transação mudou' : 'transações mudaram'} de categoria.`,
         }),
-      onError: (e) => avisar({ mensagem: mensagemAmigavel(e), tom: 'erro' }),
     });
   };
 

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { Categoria } from '@/api/consultas';
 import { ErroApi, errosDeCampo, mensagemAmigavel } from '@/api/erros';
 import { useApagarCategoria, useCriarCategoria, useEditarCategoria } from '@/api/mutacoes';
+import { ERRO_NO_FORMULARIO } from '@/api/sincronizacao';
 import { PALETA_CATEGORIAS, type MapaCategorias, type TipoCategoria } from '@/lib/categorias';
 import { Botao } from '@/ui/Botao';
 import { cx } from '@/ui/classes';
@@ -28,9 +29,9 @@ type Erros = Partial<Record<'nome' | 'geral', string>>;
  * mensagem aparece com o botão de desativar.
  */
 export function FormCategoria({ mapa, categoria, tipo, aoConcluir }: Props) {
-  const criar = useCriarCategoria();
-  const editar = useEditarCategoria();
-  const apagar = useApagarCategoria();
+  const criar = useCriarCategoria(ERRO_NO_FORMULARIO);
+  const editar = useEditarCategoria(ERRO_NO_FORMULARIO);
+  const apagar = useApagarCategoria(ERRO_NO_FORMULARIO);
   const [nome, setNome] = useState(categoria?.nome ?? '');
   const [pai, setPai] = useState(categoria?.categoria_pai ?? '');
   const [icone, setIcone] = useState(() =>

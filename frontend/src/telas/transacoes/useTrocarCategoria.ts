@@ -1,5 +1,4 @@
 import type { Esquemas } from '@/api/cliente';
-import { mensagemAmigavel } from '@/api/erros';
 import { useCriarRegra, useEditarTransacao } from '@/api/mutacoes';
 import { useAvisar } from '@/estado/contextoAvisos';
 import type { MapaCategorias } from '@/lib/categorias';
@@ -37,7 +36,6 @@ export function useOferecerRegra(mapa: MapaCategorias) {
             {
               onSuccess: () =>
                 avisar({ mensagem: 'Regra criada. As próximas parecidas já vêm com a categoria.' }),
-              onError: (erro) => avisar({ mensagem: mensagemAmigavel(erro), tom: 'erro' }),
             },
           ),
       },
@@ -59,7 +57,6 @@ export function useTrocarCategoria(mapa: MapaCategorias) {
           if (transacao.sugestao_regra) oferecerRegra(transacao.sugestao_regra);
           else avisar({ mensagem: 'Categoria alterada.' });
         },
-        onError: (erro) => avisar({ mensagem: mensagemAmigavel(erro), tom: 'erro' }),
       },
     );
 

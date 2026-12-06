@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { consultas, type Regra } from '@/api/consultas';
 import { ErroApi, errosDeCampo, mensagemAmigavel } from '@/api/erros';
 import { useApagarRegra, useCriarRegra, useEditarRegra } from '@/api/mutacoes';
+import { ERRO_NO_FORMULARIO } from '@/api/sincronizacao';
 import type { MapaCategorias } from '@/lib/categorias';
 import { dataCurta } from '@/lib/datas';
 import { formatarCentavos } from '@/lib/dinheiro';
@@ -29,9 +30,9 @@ const OPERADORES: OperadorRegra[] = ['contem', 'comeca_com', 'igual'];
 
 /** Texto, operador e categoria, com a prévia de quantas transações existentes a regra pega. */
 export function FormRegra({ mapa, regra, prioridadeNova, aoConcluir }: Props) {
-  const criar = useCriarRegra();
-  const editar = useEditarRegra();
-  const apagar = useApagarRegra();
+  const criar = useCriarRegra(ERRO_NO_FORMULARIO);
+  const editar = useEditarRegra(ERRO_NO_FORMULARIO);
+  const apagar = useApagarRegra(ERRO_NO_FORMULARIO);
   const [operador, setOperador] = useState<OperadorRegra>(regra?.operador ?? 'contem');
   const [valor, setValor] = useState(regra?.valor ?? '');
   const [categoria, setCategoria] = useState<string | null>(regra?.categoria ?? null);

@@ -43,7 +43,11 @@ def test_alerta_de_conexao_com_problema_e_consentimento(cliente_autenticado, usu
     ConexaoPluggyFactory(
         usuario=usuario,
         instituicao="Banco B",
-        consentimento_expira_em=timezone.now() + datetime.timedelta(days=3),
+        # Relativo ao "hoje" fixo (20/11/2026), não ao relógio: com a data real, o
+        # vencimento saía da janela do alerta a partir do fim de novembro.
+        consentimento_expira_em=timezone.make_aware(
+            datetime.datetime.combine(hoje + datetime.timedelta(days=3), datetime.time(12))
+        ),
     )
     assert {"conexao_com_problema", "consentimento_vencendo"} <= tipos(resumo(cliente_autenticado))
 

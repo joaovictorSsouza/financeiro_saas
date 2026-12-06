@@ -6,6 +6,8 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+import { configWorkbox } from './src/pwa/configWorkbox';
+
 // Em dev, o Vite repassa estas rotas para a API local (make run). Em produção quem faz isso
 // é o nginx (nginx/default.conf.template), e o app e a API ficam na mesma origem.
 const API_LOCAL = process.env.VITE_API_PROXY ?? 'http://localhost:8000';
@@ -50,18 +52,8 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
-        // Só o shell do app vai para o cache. Respostas da API (dados financeiros) nunca
-        // passam pelo service worker: quem guarda dados é o TanStack Query (em memória, com
-        // uma cópia curta no localStorage para a abertura: src/lib/cachePersistido.ts).
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,webmanifest}'],
-        // As fontes trazem subsets que o app não usa; não vale baixar tudo na instalação.
-        globIgnores: ['**/*-{cyrillic,cyrillic-ext,greek,greek-ext,vietnamese}-*.woff2'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/admin(\/|$)/, /^\/static\//, /^\/versao\.json$/],
-        cleanupOutdatedCaches: true,
-        runtimeCaching: [],
-      },
+      // Só o shell no cache; /api/ nunca passa pelo cache do SW (src/pwa/configWorkbox.ts).
+      workbox: configWorkbox,
       devOptions: { enabled: false },
     }),
   ],

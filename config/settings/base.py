@@ -64,6 +64,8 @@ INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 MIDDLEWARE = [
     # Primeiro, para medir a requisição inteira (Server-Timing e log de lentas).
     "apps.core.middleware.TempoRequisicaoMiddleware",
+    # Nenhuma resposta de /api/ fica no cache do navegador ou de proxies (no-store).
+    "apps.core.middleware.SemCacheNaApiMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",

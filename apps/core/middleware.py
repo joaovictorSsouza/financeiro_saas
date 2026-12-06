@@ -1,10 +1,12 @@
-"""Medição de tempo por requisição: header Server-Timing e log das requisições lentas."""
+"""Medição de tempo por requisição (Server-Timing e log das lentas) e respostas da API sem
+cache."""
 
 import logging
 import time
 
 from django.conf import settings
 from django.db import connections
+from django.utils.cache import add_never_cache_headers
 
 logger = logging.getLogger("apps.desempenho")
 
@@ -71,4 +73,22 @@ class TempoRequisicaoMiddleware:
                     "queries": contador.queries,
                 },
             )
+        return response
+
+
+class SemCacheNaApiMiddleware:
+    """Nenhuma resposta de `/api/` é guardada pelo navegador nem por proxies: com
+    `Cache-Control: no-store` (e `private`), o Safari do PWA nunca reaproveita uma leitura
+    antiga depois de uma escrita. Quem guarda dados no app é o TanStack Query.
+
+    `add_never_cache_headers` do Django: `max-age=0, no-cache, no-store, must-revalidate,
+    private` e `Expires` no passado."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if request.path.startswith("/api/"):
+            add_never_cache_headers(response)
         return response

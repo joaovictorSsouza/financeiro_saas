@@ -88,3 +88,37 @@ def test_diagnosticar_latencia_mede_sem_imprimir_dados(capsys):
         assert trecho in saida
     for segredo in ("dono@exemplo.com", "Fulano", "Secreta", str(usuario.pk)):
         assert segredo not in saida
+
+
+# ---------------------------------------------------------------- sem cache na API
+
+
+@pytest.mark.parametrize(
+    "rota",
+    [
+        "/api/v1/contas/",
+        "/api/v1/transacoes/",
+        "/api/v1/dashboard/resumo/",
+        "/api/v1/dashboard/analises/",
+        "/api/v1/me/",
+    ],
+)
+def test_get_da_api_nao_e_cacheado(cliente_autenticado, rota):
+    resposta = cliente_autenticado.get(rota)
+    assert resposta.status_code == 200
+    diretivas = {d.strip() for d in resposta["Cache-Control"].split(",")}
+    assert {"no-store", "no-cache", "private", "max-age=0"} <= diretivas
+    assert "Expires" in resposta
+
+
+def test_escritas_e_erros_da_api_tambem_sem_cache(cliente_autenticado, api_client):
+    criada = cliente_autenticado.post("/api/v1/contas/", {"nome": "Conta X", "tipo": "corrente"})
+    assert criada.status_code == 201
+    assert "no-store" in criada["Cache-Control"]
+    assert "no-store" in api_client.get("/api/v1/contas/")["Cache-Control"]  # 401
+    assert "no-store" in api_client.get("/api/health/")["Cache-Control"]
+
+
+def test_fora_da_api_nao_muda(api_client):
+    resposta = api_client.get("/nao-existe/")
+    assert "no-store" not in resposta.get("Cache-Control", "")

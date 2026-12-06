@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import type { Conta } from '@/api/consultas';
 import { useCriarConta, useEditarConta } from '@/api/mutacoes';
+import { ERRO_NO_FORMULARIO } from '@/api/sincronizacao';
 import { ErroApi, errosDeCampo, mensagemAmigavel } from '@/api/erros';
 import {
   NOME_PADRAO_CONTA,
@@ -44,8 +45,8 @@ export function FormConta({
   aoConcluir,
   aoPagarFatura,
 }: FormContaProps) {
-  const criar = useCriarConta();
-  const editar = useEditarConta();
+  const criar = useCriarConta(ERRO_NO_FORMULARIO);
+  const editar = useEditarConta(ERRO_NO_FORMULARIO);
   const [tipo, setTipo] = useState<TipoConta>(conta?.tipo ?? tipoInicial);
   const [nome, setNome] = useState(conta?.nome ?? NOME_PADRAO_CONTA[tipoInicial]);
   const [nomeEditado, setNomeEditado] = useState(Boolean(conta));

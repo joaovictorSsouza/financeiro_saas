@@ -67,6 +67,63 @@ export const DESCRICAO_LONGA =
   'Pix para JOSEDASILVASAUROFERREIRADOSSANTOS OLIVEIRA PEREIRA LTDA ME ref nov/2026';
 export const VALOR_LONGO = 123456789; // R$ 1.234.567,89
 
+/** Efeito de uma transação no saldo da conta (como o backend: as ignoradas contam, as
+ * agendadas só no dia). */
+function efeito(t: Json): number {
+  if (String(t.data) > HOJE || t.transacao_pai) return 0;
+  const valor = Number(t.valor_centavos);
+  return t.tipo === 'entrada' ? valor : -valor;
+}
+
+/** Saldo de hoje: a âncora (`saldo_centavos` guardado) + as transações até hoje. */
+function saldoDaConta(estado: Estado, c: Json): number {
+  return (
+    Number(c.saldo_centavos) +
+    estado.transacoes.filter((t) => t.conta === c.id).reduce((soma, t) => soma + efeito(t), 0)
+  );
+}
+
+/** O que muda no resumo com o que o app gravou: saldo de hoje, gastos do mês por categoria
+ * (raiz) e o fim do mês. A base é a mesma dos dados fixos. */
+function resumoComTransacoes(estado: Estado, mes: string): Json {
+  const base = resumo(mes, false);
+  const doMes = estado.transacoes.filter(
+    (t) => String(t.data).startsWith(mes.slice(0, 7)) && !t.ignorada && !t.dividida,
+  );
+  const gastos = doMes.filter((t) => t.tipo === 'saida' && String(t.data) <= HOJE);
+  const porCategoria = new Map<string | null, number>();
+  for (const t of gastos) {
+    const cat = estado.categorias.find((c) => c.id === t.categoria);
+    const raiz = cat ? String(cat.categoria_pai ?? cat.id) : null;
+    porCategoria.set(raiz, (porCategoria.get(raiz) ?? 0) + Number(t.valor_centavos));
+  }
+  const totalGastos = [...porCategoria.values()].reduce((a, b) => a + b, 0);
+  const caixa = estado.contas.filter((c) => c.ativa && c.tipo !== 'cartao_credito');
+  const saldoAtual = caixa.reduce((soma, c) => soma + saldoDaConta(estado, c), 0);
+  const variacao = saldoAtual - 482035;
+  const fim = base.fim_do_mes as Json;
+  return {
+    ...base,
+    saldo_atual: saldoAtual,
+    despesas_mes: Number(base.despesas_mes) + totalGastos,
+    saldo_previsto_fim_mes: Number(base.saldo_previsto_fim_mes) + variacao,
+    fim_do_mes: { ...fim, saldo_fim: Number(fim.saldo_fim) + variacao },
+    gastos_por_categoria: [...porCategoria.entries()].map(([id, total]) => {
+      const cat = estado.categorias.find((c) => c.id === id);
+      return {
+        categoria: id,
+        nome: cat ? cat.nome : 'Sem categoria',
+        icone: '',
+        cor: '#000000',
+        realizado_centavos: total,
+        previsto_centavos: 0,
+        total_centavos: total,
+        percentual: PERCENTUAL(total, totalGastos),
+      };
+    }),
+  };
+}
+
 function resumo(mes: string, longos: boolean): Json {
   const detalhamento = {
     mes,
@@ -482,6 +539,8 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
   if (longos) semearDadosLongos(estado);
   const chamadas: Chamada[] = [];
   const desconhecidas: string[] = [];
+  /** "MÉTODO /caminho/" → atraso (ms) das próximas `vezes` respostas. */
+  const atrasos = new Map<string, { ms: number; vezes: number }>();
 
   const atualizar = (lista: Json[], id: string | undefined, corpo: Json = {}) => {
     const item = lista.find((x) => x.id === id);
@@ -496,13 +555,20 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
   const rotas: Record<string, (corpo: Json | undefined, params: string[], url: URL) => unknown> = {
     'POST /api/v1/auth/refresh/': () => ({ access: 'access-e2e', refresh: 'refresh-e2e' }),
     'GET /api/v1/me/': () => ({ id: 'u1', email: 'eu@exemplo.com', nome: 'Ana Souza' }),
-    'GET /api/v1/contas/': () => pagina(estado.contas),
+    'GET /api/v1/contas/': () =>
+      pagina(
+        longos
+          ? estado.contas
+          : estado.contas.map((c) => ({ ...c, saldo_centavos: saldoDaConta(estado, c) })),
+      ),
     'GET /api/v1/categorias/': () => pagina(estado.categorias),
     'GET /api/v1/recorrencias/': () => pagina(estado.recorrencias),
     'GET /api/v1/ocorrencias/': () => pagina(estado.ocorrencias),
     'GET /api/v1/transacoes/': () => pagina(estado.transacoes),
-    'GET /api/v1/dashboard/resumo/': (_c, _p, url) =>
-      resumo(`${url.searchParams.get('mes') ?? HOJE.slice(0, 7)}-01`, longos),
+    'GET /api/v1/dashboard/resumo/': (_c, _p, url) => {
+      const mes = `${url.searchParams.get('mes') ?? HOJE.slice(0, 7)}-01`;
+      return longos ? resumo(mes, true) : resumoComTransacoes(estado, mes);
+    },
     'GET /api/v1/dashboard/fim-do-mes/': (_c, _p, url) => {
       const mes = `${url.searchParams.get('mes') ?? HOJE.slice(0, 7)}-01`;
       const nome = longos ? DESCRICAO_LONGA : 'Aluguel';
@@ -616,6 +682,41 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
             }
           : null,
       };
+    },
+    'GET /api/v1/transacoes/(?!exportar/)([^/]+)/': (_c, [id]) =>
+      estado.transacoes.find((t) => t.id === id) ?? null,
+    'PATCH /api/v1/transacoes/([^/]+)/': (corpo = {}, [id]) => {
+      const editada = atualizar(estado.transacoes, id, corpo);
+      if (editada) editada.agendada = String(editada.data) > HOJE;
+      return { ...editada, sugestao_regra: null };
+    },
+    'DELETE /api/v1/transacoes/([^/]+)/': (_c, [id]) => {
+      const t = estado.transacoes.find((x) => x.id === id);
+      for (const o of estado.ocorrencias) {
+        if (o.transacao === id) Object.assign(o, { transacao: null });
+      }
+      if (t?.transferencia) {
+        for (const x of estado.transacoes.filter((y) => y.transferencia === t.transferencia)) {
+          remover(estado.transacoes, String(x.id));
+        }
+      } else remover(estado.transacoes, id);
+    },
+    'POST /api/v1/ocorrencias/([^/]+)/marcar-paga/': (corpo = {}, [id]) =>
+      atualizar(estado.ocorrencias, id, {
+        status: 'paga',
+        paga_em: corpo.paga_em ?? HOJE,
+        transacao: corpo.transacao ?? null,
+        casamento_automatico: true,
+      }),
+    'POST /api/v1/ocorrencias/([^/]+)/desmarcar/': (_c, [id]) => {
+      const o = estado.ocorrencias.find((x) => x.id === id);
+      const status = String(o?.vencimento) < HOJE ? 'atrasada' : 'prevista';
+      return atualizar(estado.ocorrencias, id, {
+        status,
+        paga_em: null,
+        transacao: null,
+        casamento_automatico: false,
+      });
     },
     'GET /api/v1/transacoes/exportar/': (_c, _p, url): Arquivo => {
       const mes = url.searchParams.get('mes');
@@ -735,7 +836,20 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
   };
 
   await page.route('**/api/**', async (route) => {
-    const { status, corpo } = responder(route.request());
+    const requisicao = route.request();
+    // A resposta sai com o estado de agora, mesmo que chegue depois (atraso).
+    const { status, corpo } = responder(requisicao);
+    const chave = `${requisicao.method()} ${new URL(requisicao.url()).pathname}`;
+    const atraso = atrasos.get(chave);
+    if (atraso && atraso.vezes > 0) {
+      atraso.vezes -= 1;
+      await new Promise((resolver) => setTimeout(resolver, atraso.ms));
+      // O app pode ter cancelado a busca enquanto isso (é o que se quer testar).
+      await route
+        .fulfill({ status, contentType: 'application/json', body: JSON.stringify(corpo) })
+        .catch(() => undefined);
+      return;
+    }
     if (status === 204) {
       await route.fulfill({ status });
       return;
@@ -761,6 +875,16 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
   return {
     estado,
     desconhecidas,
+    /** Atrasa as próximas `vezes` respostas de "MÉTODO /caminho/" (lidas na hora). */
+    atrasar: (chaveRota: string, ms: number, vezes = 1) => {
+      atrasos.set(chaveRota, { ms, vezes });
+    },
+    /** Uma transação já gravada (na conta corrente, em novembro). */
+    semearTransacao: (dados: Json) => {
+      const nova = transacao({ conta: 'conta-cc', tipo: 'saida', data: HOJE, ...dados });
+      estado.transacoes.unshift(nova);
+      return nova;
+    },
     chamadas: (chave: string) =>
       chamadas.filter((c) => `${c.metodo} ${c.caminho}` === chave).map((c) => c.corpo),
   };
