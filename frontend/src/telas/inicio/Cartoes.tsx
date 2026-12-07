@@ -30,7 +30,7 @@ export function CartaoAlertas({ alertas }: { alertas: Esquemas['Alerta'][] }) {
         const conteudo = (
           <>
             <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-alerta" />
-            <span className="flex-1">{alerta.mensagem}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{alerta.mensagem}</span>
           </>
         );
         const classes =
@@ -76,6 +76,7 @@ function AlertaContaInativa({
       {conteudo}
       <Botao
         variante="secundario"
+        className="shrink-0"
         carregando={editar.isPending}
         onClick={() =>
           editar.mutate(

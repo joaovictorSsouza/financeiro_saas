@@ -20,6 +20,7 @@ function conta(dados: Json) {
     tipo: 'corrente',
     instituicao: '',
     saldo_centavos: 0,
+    data_ancora: null,
     limite_centavos: null,
     dia_fechamento: null,
     dia_vencimento: null,
@@ -75,13 +76,99 @@ function efeito(t: Json): number {
   return t.tipo === 'entrada' ? valor : -valor;
 }
 
-/** Saldo de hoje: a âncora (`saldo_centavos` guardado) + as transações até hoje. */
+/** Saldo de hoje: a âncora (`saldo_centavos` guardado) + as transações até hoje. Com
+ * `data_ancora`, as de data anterior já estão na âncora (como o backend). */
 function saldoDaConta(estado: Estado, c: Json): number {
+  const ancora = typeof c.data_ancora === 'string' ? c.data_ancora : '';
   return (
     Number(c.saldo_centavos) +
-    estado.transacoes.filter((t) => t.conta === c.id).reduce((soma, t) => soma + efeito(t), 0)
+    estado.transacoes
+      .filter((t) => t.conta === c.id && String(t.data) >= ancora)
+      .reduce((soma, t) => soma + efeito(t), 0)
   );
 }
+
+const ehCaixa = (estado: Estado, contaId: unknown) =>
+  estado.contas.some((c) => c.id === contaId && c.ativa && c.tipo !== 'cartao_credito');
+
+/** Em que parte da posição entra uma transação agendada de conta de caixa. */
+function grupoDaAgendada(estado: Estado, t: Json): string {
+  if (t.transferencia) return ehCaixa(estado, t.transferencia_conta) ? 'outros' : 'faturas';
+  return t.tipo === 'entrada' ? 'a_receber' : 'gastos_futuros';
+}
+
+/** Agendadas do mês nas contas de caixa (como o backend: data > hoje). */
+function agendadasDoMes(estado: Estado, mes: string): Json[] {
+  return estado.transacoes.filter(
+    (t) =>
+      String(t.data) > HOJE &&
+      String(t.data).startsWith(mes.slice(0, 7)) &&
+      ehCaixa(estado, t.conta),
+  );
+}
+
+/** Contas e receitas fixas ainda não pagas do mês. */
+function pendentesDoMes(estado: Estado, mes: string): Json[] {
+  return estado.ocorrencias.filter((o) => o.mes_referencia === mes && o.status !== 'paga');
+}
+
+/** A posição do mês ("quanto posso gastar de verdade"), calculada pelo estado como o backend:
+ * disponível = saldo atual − comprometido; fim = disponível + a receber. Sem faturas nos
+ * dados fixos (a do cartão venceu antes de hoje). */
+function posicaoDoMes(estado: Estado, mes: string): Json {
+  const caixa = estado.contas.filter((c) => c.ativa && c.tipo !== 'cartao_credito');
+  const saldoAtual = caixa.reduce((soma, c) => soma + saldoDaConta(estado, c), 0);
+  const comprometido = { contas_do_mes: 0, atrasadas: 0, gastos_futuros: 0, faturas: 0 };
+  let aReceber = 0;
+  let outros = 0;
+  for (const t of agendadasDoMes(estado, mes)) {
+    const grupo = grupoDaAgendada(estado, t);
+    const valor = Number(t.valor_centavos);
+    if (grupo === 'outros') outros += t.tipo === 'entrada' ? valor : -valor;
+    else if (grupo === 'a_receber') aReceber += valor;
+    else comprometido[grupo as keyof typeof comprometido] += valor;
+  }
+  for (const o of pendentesDoMes(estado, mes)) {
+    if (o.tipo === 'receita') aReceber += Number(o.valor_centavos);
+    else comprometido.contas_do_mes += Number(o.valor_centavos);
+  }
+  const total = Object.values(comprometido).reduce((a, b) => a + b, 0);
+  const mesAtual = `${HOJE.slice(0, 7)}-01`;
+  const tipo = mes === mesAtual ? 'atual' : mes < mesAtual ? 'passado' : 'futuro';
+  const disponivel = saldoAtual - total;
+  return {
+    mes,
+    tipo,
+    saldo_atual: saldoAtual,
+    saldo_inicio: 401035,
+    inicio_estimado_ate: null,
+    comprometido,
+    comprometido_total: total,
+    a_receber: aReceber,
+    outros,
+    disponivel: tipo === 'atual' ? disponivel : null,
+    fim_do_mes_projetado: disponivel + aReceber + outros,
+  };
+}
+
+/** A posição com valores longos (layout). */
+const POSICAO_LONGA = {
+  tipo: 'atual',
+  saldo_atual: VALOR_LONGO,
+  saldo_inicio: VALOR_LONGO,
+  inicio_estimado_ate: '2026-11-20',
+  comprometido: {
+    contas_do_mes: VALOR_LONGO,
+    atrasadas: VALOR_LONGO,
+    gastos_futuros: VALOR_LONGO,
+    faturas: VALOR_LONGO,
+  },
+  comprometido_total: 4 * VALOR_LONGO,
+  a_receber: VALOR_LONGO,
+  outros: -VALOR_LONGO,
+  disponivel: -3 * VALOR_LONGO,
+  fim_do_mes_projetado: -3 * VALOR_LONGO,
+};
 
 /** O que muda no resumo com o que o app gravou: saldo de hoje, gastos do mês por categoria
  * (raiz) e o fim do mês. A base é a mesma dos dados fixos. */
@@ -104,6 +191,7 @@ function resumoComTransacoes(estado: Estado, mes: string): Json {
   const fim = base.fim_do_mes as Json;
   return {
     ...base,
+    posicao: posicaoDoMes(estado, mes),
     saldo_atual: saldoAtual,
     despesas_mes: Number(base.despesas_mes) + totalGastos,
     saldo_previsto_fim_mes: Number(base.saldo_previsto_fim_mes) + variacao,
@@ -165,6 +253,7 @@ function resumo(mes: string, longos: boolean): Json {
       fatura_cartao: VALOR_LONGO,
       saldo_previsto_fim_mes: -VALOR_LONGO,
       fim_do_mes: detalhamento,
+      posicao: { ...POSICAO_LONGA, mes },
       proximos_meses: meses.map((m) => ({ mes: m, saldo_fim: -VALOR_LONGO, tipo: 'projetado' })),
       gastos_por_categoria: ['cat-ali', 'cat-tra', 'cat-mor', 'cat-longa', 'cat-out', null].map(
         (id, i) => ({
@@ -208,7 +297,15 @@ function resumo(mes: string, longos: boolean): Json {
         categoria_nome: DESCRICAO_LONGA,
         conta: 'conta-cc',
       })),
-      alertas: [{ tipo: 'fatura_nao_ignorada', mensagem: DESCRICAO_LONGA, transacao: null }],
+      alertas: [
+        { tipo: 'fatura_nao_ignorada', mensagem: DESCRICAO_LONGA, transacao: null },
+        {
+          tipo: 'lancamento_em_conta_inativa',
+          mensagem: DESCRICAO_LONGA,
+          transacao: null,
+          conta: 'conta-cc',
+        },
+      ],
     };
   }
   return {
@@ -571,10 +668,39 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
     },
     'GET /api/v1/dashboard/fim-do-mes/': (_c, _p, url) => {
       const mes = `${url.searchParams.get('mes') ?? HOJE.slice(0, 7)}-01`;
-      const nome = longos ? DESCRICAO_LONGA : 'Aluguel';
-      const valor = longos ? VALOR_LONGO : 180000;
+      if (!longos) {
+        return {
+          detalhamento: resumo(mes, false).fim_do_mes,
+          posicao: posicaoDoMes(estado, mes),
+          agendadas: agendadasDoMes(estado, mes).map((t) => ({
+            transacao: t.id,
+            data: t.data,
+            descricao: t.descricao,
+            valor_centavos: t.valor_centavos,
+            tipo: t.tipo,
+            conta: t.conta,
+            ignorada: t.ignorada,
+            transferencia: Boolean(t.transferencia),
+            grupo: grupoDaAgendada(estado, t),
+          })),
+          ocorrencias: pendentesDoMes(estado, mes).map((o) => ({
+            ocorrencia: o.id,
+            nome: o.nome,
+            tipo: o.tipo,
+            mes_referencia: o.mes_referencia,
+            vencimento: o.vencimento,
+            valor_centavos: o.valor_centavos,
+            atrasada_de_mes_anterior: false,
+            grupo: o.tipo === 'receita' ? 'a_receber' : 'contas_do_mes',
+          })),
+          faturas: [],
+        };
+      }
+      const nome = DESCRICAO_LONGA;
+      const valor = VALOR_LONGO;
       return {
-        detalhamento: resumo(mes, longos).fim_do_mes,
+        detalhamento: resumo(mes, true).fim_do_mes,
+        posicao: { ...POSICAO_LONGA, mes },
         agendadas: [
           {
             transacao: 't-ag',
@@ -582,9 +708,10 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
             descricao: nome,
             valor_centavos: valor,
             tipo: 'saida',
-            conta: 'conta-cc',
+            conta: 'conta-longa',
             ignorada: false,
             transferencia: false,
+            grupo: 'gastos_futuros',
           },
         ],
         ocorrencias: [
@@ -596,6 +723,7 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
             vencimento: '2026-10-30',
             valor_centavos: valor,
             atrasada_de_mes_anterior: true,
+            grupo: 'atrasadas',
           },
         ],
         faturas: [
@@ -625,6 +753,19 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
         despesas: 600000,
         resultado: 250000,
       })),
+    'POST /api/v1/contas/([^/]+)/ajustar-saldo/': (corpo = {}, [id]) => {
+      // Como o backend: a âncora vira o início de hoje, absorvendo os lançamentos de hoje.
+      const c = estado.contas.find((x) => x.id === id);
+      if (!c) return null;
+      const deHoje = estado.transacoes
+        .filter((t) => t.conta === id && t.data === HOJE)
+        .reduce((soma, t) => soma + efeito(t), 0);
+      Object.assign(c, {
+        data_ancora: HOJE,
+        saldo_centavos: Number(corpo.saldo_centavos) - deHoje,
+      });
+      return { ...c, saldo_centavos: saldoDaConta(estado, c) };
+    },
     'GET /api/v1/contas/([^/]+)/fatura/': (_c, [id]) => ({
       conta: id,
       fechamento: '2026-12-05',
@@ -884,6 +1025,36 @@ export async function instalarApiFalsa(page: Page, { longos = false } = {}) {
       const nova = transacao({ conta: 'conta-cc', tipo: 'saida', data: HOJE, ...dados });
       estado.transacoes.unshift(nova);
       return nova;
+    },
+    /** Uma conta (ou receita) fixa pendente em novembro, já com a ocorrência do mês. */
+    semearContaFixa: (dados: { nome: string; valor: number; dia: number; categoria: string }) => {
+      const recorrencia = {
+        ...BASE,
+        id: novoId('rec'),
+        ativa: true,
+        tipo: 'conta',
+        nome: dados.nome,
+        valor_previsto_centavos: dados.valor,
+        dia_do_mes: dados.dia,
+        categoria: dados.categoria,
+        conta_padrao: null,
+      };
+      estado.recorrencias.push(recorrencia);
+      estado.ocorrencias.push({
+        ...BASE,
+        id: novoId('oc'),
+        recorrencia: recorrencia.id,
+        nome: dados.nome,
+        tipo: 'conta',
+        categoria: dados.categoria,
+        mes_referencia: '2026-11-01',
+        vencimento: `2026-11-${String(dados.dia).padStart(2, '0')}`,
+        valor_centavos: dados.valor,
+        status: 'prevista',
+        transacao: null,
+        paga_em: null,
+        casamento_automatico: true,
+      });
     },
     chamadas: (chave: string) =>
       chamadas.filter((c) => `${c.metodo} ${c.caminho}` === chave).map((c) => c.corpo),
