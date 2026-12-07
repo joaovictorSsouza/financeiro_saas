@@ -85,9 +85,13 @@ class ContaFinanceira(ModeloBase):
     """Conta corrente, poupança, cartão, carteira... Sem `pluggy_account_id` = conta manual.
 
     Saldo (ver `services/saldos.py`):
-    - conta manual: `saldo_inicial_centavos` é a âncora, o saldo "antes de todas as
-      transações cadastradas". O saldo numa data X = âncora + efeito das transações com
-      data <= X. Transação com data futura (agendada) só conta quando a data chega.
+    - conta manual: `saldo_inicial_centavos` é a âncora.
+      - Com `data_ancora` (D): a âncora é o saldo no INÍCIO do dia D. Transações com
+        data < D já estão nela; as de data >= D entram (inclusive as do dia D criadas
+        depois do ajuste). Saldo em X = âncora - efeito(data < D) + efeito(data <= X).
+      - Sem `data_ancora` (contas antigas): o saldo "antes de todas as transações".
+        Saldo em X = âncora + efeito das transações com data <= X.
+      Transação com data futura (agendada) só conta quando a data chega.
     - conta da Pluggy: `saldo_centavos` é o saldo de hoje informado pelo banco.
     Em contas manuais, `saldo_centavos` não é mais usado (era o saldo ajustado a cada
     transação, antes das agendadas).
@@ -117,7 +121,19 @@ class ContaFinanceira(ModeloBase):
     saldo_inicial_centavos = models.BigIntegerField(
         "saldo inicial (centavos)",
         default=0,
-        help_text="Contas manuais: o saldo antes de todas as transações cadastradas.",
+        help_text=(
+            "Contas manuais: o saldo no início do dia da âncora (ou, sem data, antes de "
+            "todas as transações cadastradas)."
+        ),
+    )
+    data_ancora = models.DateField(
+        "data da âncora",
+        null=True,
+        blank=True,
+        help_text=(
+            "Contas manuais: o saldo inicial é o saldo no início deste dia. Transações "
+            "anteriores já estão nele. Vazio: antes de todas as transações."
+        ),
     )
     dia_fechamento = models.PositiveSmallIntegerField(
         "dia de fechamento da fatura", null=True, blank=True
@@ -578,3 +594,35 @@ class MesPreparado(ModeloBase):
 
     def __str__(self):
         return f"{self.usuario} {self.mes_referencia:%m/%Y}"
+
+
+class AjusteSaldo(ModeloBase):
+    """Histórico dos "Ajustar saldo" de uma conta manual: o usuário informou o saldo real e
+    a âncora passou a ser o início do dia do ajuste (`services/saldos.ajustar_saldo`)."""
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="ajustes_saldo"
+    )
+    conta = models.ForeignKey(
+        ContaFinanceira, on_delete=models.CASCADE, related_name="ajustes_saldo"
+    )
+    data = models.DateField("data do ajuste")
+    saldo_anterior_centavos = models.BigIntegerField("saldo de hoje antes (centavos)")
+    saldo_novo_centavos = models.BigIntegerField("saldo informado (centavos)")
+    ancora_anterior_centavos = models.BigIntegerField("âncora antes (centavos)")
+    data_ancora_anterior = models.DateField("data da âncora antes", null=True, blank=True)
+
+    class Meta(ModeloBase.Meta):
+        verbose_name = "ajuste de saldo"
+        verbose_name_plural = "ajustes de saldo"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["usuario", "conta", "-criado_em"], name="ajuste_usuario_conta")
+        ]
+
+    def __str__(self):
+        return f"{self.conta} {self.data:%d/%m/%Y}"
+
+    @property
+    def diferenca_centavos(self) -> int:
+        return self.saldo_novo_centavos - self.saldo_anterior_centavos

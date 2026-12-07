@@ -80,6 +80,34 @@ class ContaFinanceiraViewSet(DoUsuarioViewSet):
             return Response(status=204)
         return Response(serializers.FaturaSerializer(vars(fatura)).data)
 
+    @extend_schema(
+        request=serializers.AjustarSaldoSerializer,
+        responses={200: serializers.ContaFinanceiraSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="ajustar-saldo")
+    def ajustar_saldo(self, request, pk=None):
+        """Informa o saldo real de hoje de uma conta manual. A âncora passa a ser o início de
+        hoje (lançamentos com data anterior deixam de mudar o saldo atual), nenhuma transação
+        é apagada e o ajuste vai para o histórico. Devolve a conta com o saldo novo."""
+        conta = self.get_object()
+        dados = serializers.AjustarSaldoSerializer(data=request.data)
+        dados.is_valid(raise_exception=True)
+        try:
+            saldo = dados.validated_data["saldo_centavos"]
+            saldos.ajustar_saldo(conta, saldo, timezone.localdate())
+        except saldos.SaldoDaPluggy as erro:
+            raise drf_serializers.ValidationError({"saldo_centavos": [str(erro)]}) from erro
+        conta = self.get_queryset().get(pk=conta.pk)
+        return Response(self.get_serializer(conta).data)
+
+    @extend_schema(responses=serializers.AjusteSaldoSerializer(many=True))
+    @action(detail=True, methods=["get"])
+    def ajustes(self, request, pk=None):
+        """Histórico dos ajustes de saldo da conta, do mais recente para o mais antigo."""
+        conta = self.get_object()
+        ajustes = conta.ajustes_saldo.filter(usuario=request.user)
+        return Response(serializers.AjusteSaldoSerializer(ajustes, many=True).data)
+
 
 class RegraCategoriaViewSet(DoUsuarioViewSet):
     model = RegraCategoria

@@ -41,6 +41,20 @@ export function useEditarConta(meta?: MetaMutacao) {
   });
 }
 
+/** "Ajustar saldo": o saldo real de hoje vira a âncora (início de hoje) e vai ao histórico. */
+export function useAjustarSaldo(meta?: MetaMutacao) {
+  return useMutation({
+    meta,
+    mutationFn: async ({ id, saldo_centavos }: { id: string; saldo_centavos: number }) =>
+      exigir(
+        await api.POST('/api/v1/contas/{id}/ajustar-saldo/', {
+          params: { path: { id } },
+          body: { saldo_centavos },
+        }),
+      ),
+  });
+}
+
 // ---------------------------------------------------------------- transações
 
 export function useCriarTransacao(meta?: MetaMutacao) {

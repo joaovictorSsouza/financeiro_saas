@@ -39,6 +39,7 @@ def test_resumo_formato(cliente_autenticado, usuario, hoje):
         "fatura_cartao",
         "saldo_previsto_fim_mes",
         "fim_do_mes",
+        "posicao",
         "proximos_meses",
         "gastos_por_categoria",
         "proximas_contas",

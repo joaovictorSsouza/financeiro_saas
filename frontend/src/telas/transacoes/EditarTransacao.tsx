@@ -9,6 +9,7 @@ import { ERRO_NO_FORMULARIO } from '@/api/sincronizacao';
 import { useAvisar } from '@/estado/contextoAvisos';
 import type { MapaCategorias } from '@/lib/categorias';
 import { contasAtivas } from '@/lib/contas';
+import { AVISO_ANTERIOR_AO_AJUSTE, anteriorAoAjuste } from '@/lib/posicao';
 import { AvatarCategoria } from '@/ui/AvatarCategoria';
 import { Botao } from '@/ui/Botao';
 import { SeletorCategoria } from '@/ui/Categorias';
@@ -228,6 +229,17 @@ export function EditarTransacao({ transacao: t, contas, mapa, aoConcluir }: Prop
           )}
         </Linha>
       </GrupoCampos>
+
+      {!parte &&
+        (data !== t.data || conta !== t.conta) &&
+        anteriorAoAjuste(
+          data,
+          contas.find((c) => c.id === conta),
+        ) && (
+          <p role="note" className="rounded-campo bg-alerta/10 px-4 py-3 text-sm text-alerta">
+            {AVISO_ANTERIOR_AO_AJUSTE}
+          </p>
+        )}
 
       {!parte && !transferencia && (
         <GrupoCampos>

@@ -164,7 +164,11 @@ describe('Contas do mês', () => {
       await screen.findByRole('button', { name: 'Marcar Conta de luz como paga' }),
     );
     const painel = await screen.findByRole('dialog', { name: 'Marcar como paga' });
+    expect(within(painel).queryByRole('note')).not.toBeInTheDocument();
     await userEvent.click(within(painel).getByRole('switch', { name: /Lançar o pagamento/ }));
+    expect(within(painel).getByRole('note')).toHaveTextContent(
+      'Marcar como paga sem lançar o pagamento não muda o seu saldo.',
+    );
     await userEvent.click(within(painel).getByRole('button', { name: 'Marcar como paga' }));
     await waitFor(() => expect(de('POST /api/v1/ocorrencias/:id/marcar-paga/')).toHaveLength(1));
     expect(de('POST /api/v1/ocorrencias/:id/marcar-paga/')[0]!.corpo).toEqual({

@@ -205,7 +205,7 @@ test('painéis com textos e valores longos não passam da largura', async ({ pag
 
   await abrir(page, '/', { longos: true });
   await page.getByRole('button', { name: /Ver o que entrou no cálculo/ }).tap();
-  await conferir('O que entra no fim de novembro');
+  await conferir('O que entrou no cálculo');
 
   await page.goto('/contas');
   // O marcador ("Marcar ... como paga") também abre um painel.

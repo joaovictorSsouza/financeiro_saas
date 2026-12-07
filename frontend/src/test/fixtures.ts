@@ -7,6 +7,7 @@ import type {
   DetalhamentoFimDoMes,
   Ocorrencia,
   Recorrencia,
+  Posicao,
   Resumo,
   Transacao,
 } from '@/api/consultas';
@@ -19,6 +20,7 @@ export function conta(parcial: Partial<Conta> & { id: string; nome: string }): C
     tipo: 'corrente',
     instituicao: '',
     saldo_centavos: 0,
+    data_ancora: null,
     limite_centavos: null,
     dia_fechamento: null,
     dia_vencimento: null,
@@ -150,6 +152,41 @@ export function detalhamento(parcial: Partial<DetalhamentoFimDoMes> = {}): Detal
   };
 }
 
+/** Novembro (mês atual): R$ 4.820,35 na conta, R$ 1.913 reservado (contas R$ 300, gastos
+ * agendados R$ 163 e a fatura de R$ 1.450): disponível R$ 2.907,35, nada a receber. */
+export function posicao(parcial: Partial<Posicao> = {}): Posicao {
+  const comprometido = {
+    contas_do_mes: 30000,
+    atrasadas: 0,
+    gastos_futuros: 16300,
+    faturas: 145000,
+    ...parcial.comprometido,
+  };
+  const total =
+    comprometido.contas_do_mes +
+    comprometido.atrasadas +
+    comprometido.gastos_futuros +
+    comprometido.faturas;
+  const saldoAtual = parcial.saldo_atual ?? 482035;
+  const aReceber = parcial.a_receber ?? 0;
+  const tipo = parcial.tipo ?? 'atual';
+  const disponivel = tipo === 'atual' ? saldoAtual - total : null;
+  return {
+    mes: '2026-11-01',
+    tipo,
+    saldo_atual: saldoAtual,
+    saldo_inicio: 401035,
+    inicio_estimado_ate: null,
+    comprometido_total: total,
+    a_receber: aReceber,
+    outros: 0,
+    disponivel,
+    fim_do_mes_projetado: (disponivel ?? 401035 - total) + aReceber,
+    ...parcial,
+    comprometido,
+  };
+}
+
 export function resumo(parcial: Partial<Resumo> = {}): Resumo {
   return {
     mes: '2026-11-01',
@@ -166,6 +203,7 @@ export function resumo(parcial: Partial<Resumo> = {}): Resumo {
     fatura_cartao: 145000,
     saldo_previsto_fim_mes: 290735,
     fim_do_mes: detalhamento(),
+    posicao: posicao(),
     proximos_meses: [
       { mes: '2026-12-01', saldo_fim: 512035, tipo: 'projetado' },
       { mes: '2027-01-01', saldo_fim: 401000, tipo: 'projetado' },

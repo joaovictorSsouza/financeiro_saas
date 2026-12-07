@@ -13,6 +13,7 @@ import { contaPadrao, contasAtivas, gravarUltimaConta } from '@/lib/contas';
 import { dataCurta, hojeISO } from '@/lib/datas';
 import { detalheDoAlertaDeOrcamento } from '@/lib/dashboard';
 import { formatarCentavos } from '@/lib/dinheiro';
+import { AVISO_ANTERIOR_AO_AJUSTE, anteriorAoAjuste } from '@/lib/posicao';
 import { BotaoLink, Botao } from '@/ui/Botao';
 import { CampoValor } from '@/ui/CampoValor';
 import { GradeCategorias } from '@/ui/Categorias';
@@ -236,6 +237,15 @@ function FormLancamento({
             )}
           </Linha>
         </GrupoCampos>
+
+        {anteriorAoAjuste(
+          data,
+          contas.find((c) => c.id === conta),
+        ) && (
+          <p role="note" className="rounded-campo bg-alerta/10 px-4 py-3 text-sm text-alerta">
+            {AVISO_ANTERIOR_AO_AJUSTE}
+          </p>
+        )}
 
         {erro && (
           <p role="alert" className="rounded-campo bg-despesa/15 px-4 py-3 text-sm text-despesa">

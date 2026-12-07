@@ -171,14 +171,17 @@ O login e o registro têm limite de requisições por IP (padrão: 5/min e 10/ho
 | `POST /api/v1/ocorrencias/{id}/desmarcar/` | Volta para prevista (e não casa mais sozinha) |
 | `/api/v1/orcamentos/` | CRUD de limites por categoria e mês. Filtros: `mes`, `categoria`. `repetir: true` copia o limite para os 11 meses seguintes sem orçamento |
 | `GET /api/v1/dashboard/orcamentos/?mes=AAAA-MM` | Orçamentos do mês com o gasto realizado, o previsto, a faixa (normal, alerta ≥ 80%, estourado ≥ 100%) e `pode_estourar` |
-| `GET /api/v1/dashboard/resumo/?mes=AAAA-MM` | Resumo do mês (saldo de hoje, receitas × despesas, `fim_do_mes` com o detalhamento, `proximos_meses`, gastos por categoria, orçamentos, alertas...) |
-| `GET /api/v1/dashboard/fim-do-mes/?mes=AAAA-MM` | O que entrou no cálculo do fim do mês: agendadas, ocorrências previstas (e atrasadas), faturas |
+| `GET /api/v1/dashboard/resumo/?mes=AAAA-MM` | Resumo do mês (saldo de hoje, `posicao` com o disponível, receitas × despesas, `fim_do_mes` com o detalhamento, `proximos_meses`, gastos por categoria, orçamentos, alertas...) |
+| `GET /api/v1/dashboard/fim-do-mes/?mes=AAAA-MM` | O que entrou no cálculo: `posicao`, agendadas, ocorrências previstas (e atrasadas) e faturas, cada item com o `grupo` em que entra |
+| `POST /api/v1/contas/{id}/ajustar-saldo/` | `{saldo_centavos}`: o saldo real de hoje de uma conta manual. A âncora passa a ser o início de hoje, nada é apagado e o ajuste vai para o histórico |
+| `GET /api/v1/contas/{id}/ajustes/` | Histórico dos ajustes de saldo da conta |
 | `GET /api/v1/dashboard/evolucao/?meses=6` | Receitas e despesas por mês (`ate=AAAA-MM` opcional) |
 | `GET /api/v1/dashboard/analises/?periodo=mes&ate=AAAA-MM` | Análises do período (`mes`, `6meses` ou `ano`, que vai de janeiro até `ate`) comparado ao anterior: frase de resumo, gastos por categoria com a evolução de 12 meses, onde mais gasto, maiores gastos e assinaturas detectadas. Só o realizado (sem agendadas) |
 
 Regras que valem para o app inteiro:
 
-- **Saldo:** nas contas manuais (sem Pluggy), o saldo de hoje é o saldo inicial (a âncora) mais as transações até hoje. Uma transação com data futura é **agendada**: entra na previsão, mas só mexe no saldo quando a data chega.
+- **Saldo:** nas contas manuais (sem Pluggy), o saldo de hoje é a âncora mais as transações até hoje. Ao criar a conta ou usar "Ajustar saldo", a âncora é o saldo no **início do dia** (`data_ancora`): lançamentos com data anterior já estão nela e não mudam mais o saldo de hoje. Uma transação com data futura é **agendada**: entra na previsão, mas só mexe no saldo quando a data chega.
+- **Disponível** (mês atual): o saldo de hoje das contas (sem cartões) menos o **comprometido** (contas fixas pendentes do mês e atrasadas, gastos agendados no mês e faturas que vencem no mês). O que ainda vai entrar (**a receber**) não entra no disponível, só no fim do mês projetado = disponível + a receber.
 - **Fim do mês:** o saldo de hoje mais o que ainda vai entrar, menos o que ainda vai sair até o fim do mês (agendadas, contas e receitas fixas, faturas no vencimento e atrasadas de meses anteriores). Meses futuros acumulam os anteriores; meses passados mostram o saldo real.
 - **Pagar fatura:** use `POST /transferencias/` (ou o botão no app). A saída na corrente e a entrada no cartão ficam ligadas e ignoradas; o cartão sai da conta só quando a fatura é paga.
 - **Ignorada:** a transação fica fora de receitas e despesas, mas continua mexendo no saldo. Use para transferências entre contas próprias e para o **pagamento da fatura do cartão na conta corrente**: os gastos já contam no cartão, então sem `ignorada` a despesa conta duas vezes. O dashboard devolve um alerta (`alertas`) quando acha uma saída na corrente com "fatura" ou "cartão" na descrição e sem `ignorada`.

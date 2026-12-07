@@ -18,11 +18,15 @@ import {
   SelecaoLinha,
 } from '@/ui/Formulario';
 
+import { AVISO_SO_MARCAR } from './mensagens';
+
 type MarcarProps = {
   ocorrencia: Ocorrencia;
   recorrencia: Recorrencia | undefined;
   contas: Conta[];
   aoConcluir: () => void;
+  /** Sempre lança o pagamento (painel do Início: pagar não muda o disponível). */
+  sempreLancar?: boolean;
 };
 
 /**
@@ -30,7 +34,13 @@ type MarcarProps = {
  * lança o pagamento como transação (atualizando o saldo da conta) e vincula à ocorrência.
  * Se o pagamento já foi lançado, dá para só marcar.
  */
-export function MarcarPaga({ ocorrencia, recorrencia, contas, aoConcluir }: MarcarProps) {
+export function MarcarPaga({
+  ocorrencia,
+  recorrencia,
+  contas,
+  aoConcluir,
+  sempreLancar = false,
+}: MarcarProps) {
   // O lançamento é um passo antes de marcar: a espera pelos dados novos fica para o fim.
   const criar = useCriarTransacao({ erroTratado: true, esperar: false });
   const marcar = useMarcarPaga(ERRO_NO_FORMULARIO);
@@ -96,14 +106,21 @@ export function MarcarPaga({ ocorrencia, recorrencia, contas, aoConcluir }: Marc
           {formatarCentavos(ocorrencia.valor_centavos)}
         </span>
       </div>
-      <GrupoCampos>
-        <Interruptor
-          ligado={lancar}
-          aoMudar={setLancar}
-          rotulo={receita ? 'Lançar o recebimento' : 'Lançar o pagamento'}
-          descricao="Cria a transação e atualiza o saldo da conta. Desligue se já lançou."
-        />
-      </GrupoCampos>
+      {!sempreLancar && (
+        <GrupoCampos>
+          <Interruptor
+            ligado={lancar}
+            aoMudar={setLancar}
+            rotulo={receita ? 'Lançar o recebimento' : 'Lançar o pagamento'}
+            descricao="Cria a transação e atualiza o saldo da conta. Desligue se já lançou."
+          />
+        </GrupoCampos>
+      )}
+      {!lancar && !receita && (
+        <p role="note" className="rounded-campo bg-alerta/10 px-4 py-3 text-sm text-alerta">
+          {AVISO_SO_MARCAR}
+        </p>
+      )}
       <GrupoCampos>
         {lancar && (
           <Linha rotulo={receita ? 'Valor recebido' : 'Valor pago'}>

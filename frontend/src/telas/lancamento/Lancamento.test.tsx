@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { apiFalsa, pagina } from '@/test/apiFalsa';
-import { CATEGORIAS, CONTAS, transacao } from '@/test/fixtures';
+import { CATEGORIAS, CONTAS, conta, transacao } from '@/test/fixtures';
 import { authFalsa, renderizarRotas } from '@/test/utils';
 
 import { Lancamento } from './Lancamento';
@@ -150,5 +150,27 @@ describe('Lançamento rápido', () => {
     await waitFor(() =>
       expect(de('POST /api/v1/transacoes/')[0]?.corpo).toMatchObject({ categoria: 'cat-mer' }),
     );
+  });
+
+  it('avisa quando a data é anterior ao último ajuste de saldo, e salva mesmo assim', async () => {
+    const { de } = apiFalsa({
+      'GET /api/v1/contas/': () =>
+        pagina([conta({ id: 'conta-cc', nome: 'Itaú', data_ancora: '2026-11-27' })]),
+      'GET /api/v1/categorias/': () => pagina(CATEGORIAS),
+      'POST /api/v1/transacoes/': ({ corpo }) => transacao({ id: 'nova', ...(corpo as object) }),
+    });
+    abrir();
+    await userEvent.type(await screen.findByLabelText('Valor'), '50');
+    await userEvent.click(screen.getByRole('button', { name: 'Alimentação' }));
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    const data = screen.getByLabelText('Data');
+    await userEvent.clear(data);
+    await userEvent.type(data, '2026-11-20');
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Este lançamento é anterior ao último ajuste de saldo e não altera o saldo atual.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar gasto' }));
+    await waitFor(() => expect(de('POST /api/v1/transacoes/')).toHaveLength(1));
+    expect(de('POST /api/v1/transacoes/')[0]!.corpo).toMatchObject({ data: '2026-11-20' });
   });
 });

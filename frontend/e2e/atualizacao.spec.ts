@@ -36,12 +36,14 @@ const aba = (page: Page, nome: string) =>
 
 async function irParaInicio(page: Page) {
   await aba(page, 'Início').tap();
-  await expect(page.getByRole('region', { name: /Quanto vou ter no fim de/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Disponível' })).toBeVisible();
 }
 
-/** "Hoje: R$ X" no card do fim do mês (o saldo de hoje das contas). */
+/** "Na conta hoje: R$ X" no card Disponível (o saldo de hoje das contas). */
 const saldoDeHoje = (page: Page, valor: string) =>
-  page.getByText(new RegExp(`^Hoje: R\\$\\s${valor}$`));
+  page
+    .getByRole('region', { name: 'Disponível' })
+    .getByText(new RegExp(`^Na conta hoje: R\\$\\s${valor} ·`));
 
 /** Linha da categoria em "Para onde foi o dinheiro". */
 const gastoDaCategoria = (page: Page, nome: string, valor: string) =>

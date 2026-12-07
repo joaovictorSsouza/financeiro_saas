@@ -304,6 +304,44 @@ export interface paths {
         patch: operations["contas_partial_update"];
         trace?: never;
     };
+    "/api/v1/contas/{id}/ajustar-saldo/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Informa o saldo real de hoje de uma conta manual. A âncora passa a ser o início de
+         *     hoje (lançamentos com data anterior deixam de mudar o saldo atual), nenhuma transação
+         *     é apagada e o ajuste vai para o histórico. Devolve a conta com o saldo novo.
+         */
+        post: operations["contas_ajustar_saldo_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contas/{id}/ajustes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Histórico dos ajustes de saldo da conta, do mais recente para o mais antigo. */
+        get: operations["contas_ajustes_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/contas/{id}/fatura/": {
         parameters: {
             query?: never;
@@ -877,12 +915,50 @@ export interface components {
             conta: string;
             ignorada: boolean;
             transferencia: boolean;
+            /**
+             * @description Onde entra na posição (comprometido, a receber ou outros).
+             *
+             *     * `contas_do_mes` - contas_do_mes
+             *     * `atrasadas` - atrasadas
+             *     * `gastos_futuros` - gastos_futuros
+             *     * `faturas` - faturas
+             *     * `a_receber` - a_receber
+             *     * `outros` - outros
+             */
+            grupo: components["schemas"]["GrupoEnum"];
+        };
+        AjustarSaldoRequest: {
+            /** @description O saldo real de hoje, como está no banco (centavos; negativo é permitido). */
+            saldo_centavos: number;
+        };
+        AjusteSaldo: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: date-time */
+            readonly criado_em: string;
+            /** Format: uuid */
+            readonly conta: string;
+            /**
+             * Data do ajuste
+             * Format: date
+             */
+            readonly data: string;
+            /** Saldo de hoje antes (centavos) */
+            readonly saldo_anterior_centavos: number;
+            /** Saldo informado (centavos) */
+            readonly saldo_novo_centavos: number;
+            readonly diferenca_centavos: number;
         };
         Alerta: {
             tipo: string;
             mensagem: string;
             /** Format: uuid */
             transacao: string | null;
+            /**
+             * Format: uuid
+             * @description Conta do alerta (ex.: lancamento_em_conta_inativa, para reativar).
+             */
+            conta?: string | null;
         };
         AlertaOrcamento: {
             /** Format: uuid */
@@ -990,6 +1066,16 @@ export interface components {
             receitas: components["schemas"]["Comparacao"];
             despesas: components["schemas"]["Comparacao"];
         };
+        Comprometido: {
+            /** @description Contas fixas do mês ainda não pagas. */
+            contas_do_mes: number;
+            /** @description Contas fixas de meses anteriores não pagas (só no mês atual; só a partir do mês em que a conta fixa foi cadastrada). */
+            atrasadas: number;
+            /** @description Saídas agendadas (data futura) no mês, nas contas que não são cartão. */
+            gastos_futuros: number;
+            /** @description Faturas de cartão em aberto que vencem no mês + pagamentos de fatura agendados. */
+            faturas: number;
+        };
         Conexao: {
             /** Format: uuid */
             readonly id: string;
@@ -1076,8 +1162,11 @@ export interface components {
         };
         /**
          * @description `saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
-         *     Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
-         *     numa conta da Pluggy, o saldo vem do banco e não pode ser alterado.
+         *
+         *     Na criação de uma conta manual, o saldo informado é o de hoje: vira a âncora, no início
+         *     de hoje (`data_ancora`). Depois, o saldo só muda por `POST /contas/{id}/ajustar-saldo/`
+         *     (que guarda o histórico): no PATCH, um `saldo_centavos` diferente do atual é recusado.
+         *     Numa conta da Pluggy, o saldo vem do banco.
          */
         ContaFinanceira: {
             /** Format: uuid */
@@ -1090,8 +1179,13 @@ export interface components {
             tipo?: components["schemas"]["TipoContaEnum"];
             /** Instituição */
             instituicao?: string;
-            /** @description Saldo de hoje, sem as transações agendadas. */
+            /** @description Saldo de hoje, sem as transações agendadas. Só é gravado na criação; para mudar depois, use ajustar-saldo. */
             saldo_centavos?: number;
+            /**
+             * Format: date
+             * @description Data do último ajuste de saldo (ou da criação): lançamentos com data anterior já estão no saldo e não o alteram. Nulo: todos os lançamentos contam.
+             */
+            readonly data_ancora: string | null;
             /**
              * Limite (centavos)
              * Format: int64
@@ -1113,15 +1207,18 @@ export interface components {
         };
         /**
          * @description `saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
-         *     Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
-         *     numa conta da Pluggy, o saldo vem do banco e não pode ser alterado.
+         *
+         *     Na criação de uma conta manual, o saldo informado é o de hoje: vira a âncora, no início
+         *     de hoje (`data_ancora`). Depois, o saldo só muda por `POST /contas/{id}/ajustar-saldo/`
+         *     (que guarda o histórico): no PATCH, um `saldo_centavos` diferente do atual é recusado.
+         *     Numa conta da Pluggy, o saldo vem do banco.
          */
         ContaFinanceiraRequest: {
             nome: string;
             tipo?: components["schemas"]["TipoContaEnum"];
             /** Instituição */
             instituicao?: string;
-            /** @description Saldo de hoje, sem as transações agendadas. */
+            /** @description Saldo de hoje, sem as transações agendadas. Só é gravado na criação; para mudar depois, use ajustar-saldo. */
             saldo_centavos?: number;
             /**
              * Limite (centavos)
@@ -1224,6 +1321,7 @@ export interface components {
         };
         FimDoMes: {
             detalhamento: components["schemas"]["DetalhamentoFimDoMes"];
+            posicao: components["schemas"]["Posicao"];
             agendadas: components["schemas"]["Agendada"][];
             ocorrencias: components["schemas"]["OcorrenciaPrevista"][];
             faturas: components["schemas"]["FaturaPrevista"][];
@@ -1246,6 +1344,16 @@ export interface components {
              */
             percentual: number | null;
         };
+        /**
+         * @description * `contas_do_mes` - contas_do_mes
+         *     * `atrasadas` - atrasadas
+         *     * `gastos_futuros` - gastos_futuros
+         *     * `faturas` - faturas
+         *     * `a_receber` - a_receber
+         *     * `outros` - outros
+         * @enum {string}
+         */
+        GrupoEnum: "contas_do_mes" | "atrasadas" | "gastos_futuros" | "faturas" | "a_receber" | "outros";
         ItemDivisaoRequest: {
             /** Format: uuid */
             categoria: string;
@@ -1388,6 +1496,7 @@ export interface components {
             vencimento: string;
             valor_centavos: number;
             atrasada_de_mes_anterior: boolean;
+            grupo: components["schemas"]["GrupoEnum"];
         };
         OndeMaisGasto: {
             /** @description Descrição normalizada (como nas regras). */
@@ -1483,6 +1592,21 @@ export interface components {
          * @enum {string}
          */
         OrigemEnum: "manual" | "banco";
+        PaginatedAjusteSaldoList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["AjusteSaldo"][];
+        };
         PaginatedCategoriaList: {
             /** @example 123 */
             count: number;
@@ -1642,15 +1766,18 @@ export interface components {
         };
         /**
          * @description `saldo_centavos` é o saldo de HOJE: transações agendadas (data futura) ficam de fora.
-         *     Numa conta manual, informar o saldo ajusta a âncora (`saldo_inicial_centavos`, interna);
-         *     numa conta da Pluggy, o saldo vem do banco e não pode ser alterado.
+         *
+         *     Na criação de uma conta manual, o saldo informado é o de hoje: vira a âncora, no início
+         *     de hoje (`data_ancora`). Depois, o saldo só muda por `POST /contas/{id}/ajustar-saldo/`
+         *     (que guarda o histórico): no PATCH, um `saldo_centavos` diferente do atual é recusado.
+         *     Numa conta da Pluggy, o saldo vem do banco.
          */
         PatchedContaFinanceiraRequest: {
             nome?: string;
             tipo?: components["schemas"]["TipoContaEnum"];
             /** Instituição */
             instituicao?: string;
-            /** @description Saldo de hoje, sem as transações agendadas. */
+            /** @description Saldo de hoje, sem as transações agendadas. Só é gravado na criação; para mudar depois, use ajustar-saldo. */
             saldo_centavos?: number;
             /**
              * Limite (centavos)
@@ -1762,6 +1889,44 @@ export interface components {
             mes: string;
             total_centavos: number;
         };
+        /**
+         * @description Quanto posso gastar de verdade. Mês atual: disponivel = saldo_atual -
+         *     comprometido_total, e fim_do_mes_projetado = disponivel + a_receber + outros. Mês futuro:
+         *     fim_do_mes_projetado = saldo_inicio - comprometido_total + a_receber + outros (sem
+         *     disponível). Mês passado: só o realizado (comprometido e a receber zerados).
+         */
+        Posicao: {
+            /** Format: date */
+            mes: string;
+            tipo: components["schemas"]["PosicaoTipoEnum"];
+            /** @description Na conta hoje: âncora + lançamentos com data <= hoje (fuso de São Paulo) das contas ativas que não são cartão. */
+            saldo_atual: number;
+            /** @description Fim do mês anterior (real ou projetado). */
+            saldo_inicio: number;
+            /**
+             * Format: date
+             * @description Se preenchido, o saldo do início foi reconstruído para trás a partir dos lançamentos, a partir do saldo informado nesta data: só está certo se tudo foi lançado.
+             */
+            inicio_estimado_ate: string | null;
+            comprometido: components["schemas"]["Comprometido"];
+            /** @description Já reservado: o que vou pagar. */
+            comprometido_total: number;
+            /** @description Receitas previstas pendentes e entradas agendadas. Não entram no disponível. */
+            a_receber: number;
+            /** @description Transferências agendadas entre contas próprias (normalmente zero). */
+            outros: number;
+            /** @description Só no mês atual: saldo_atual - comprometido_total. */
+            disponivel: number | null;
+            /** @description Igual a fim_do_mes.saldo_fim (real em mês passado). */
+            fim_do_mes_projetado: number;
+        };
+        /**
+         * @description * `passado` - passado
+         *     * `atual` - atual
+         *     * `futuro` - futuro
+         * @enum {string}
+         */
+        PosicaoTipoEnum: "passado" | "atual" | "futuro";
         PreviaRegraRequest: {
             /** @default contem */
             operador: components["schemas"]["OperadorEnum"];
@@ -1925,6 +2090,7 @@ export interface components {
             /** @description Igual a fim_do_mes.saldo_fim: projetado (mês atual ou futuro) ou real. */
             saldo_previsto_fim_mes: number;
             fim_do_mes: components["schemas"]["DetalhamentoFimDoMes"];
+            posicao: components["schemas"]["Posicao"];
             proximos_meses: components["schemas"]["ProjecaoMes"][];
             gastos_por_categoria: components["schemas"]["GastoCategoria"][];
             proximas_contas: components["schemas"]["ProximaConta"][];
@@ -2809,6 +2975,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContaFinanceira"];
+                };
+            };
+        };
+    };
+    contas_ajustar_saldo_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Um string UUID que identifica este conta financeira. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AjustarSaldoRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContaFinanceira"];
+                };
+            };
+        };
+    };
+    contas_ajustes_list: {
+        parameters: {
+            query?: {
+                ativa?: boolean;
+                /** @description Um número de página dentro do conjunto de resultados paginado. */
+                page?: number;
+                /** @description Número de resultados a serem retornados por página. */
+                page_size?: number;
+                /**
+                 * @description * `corrente` - Conta corrente
+                 *     * `poupanca` - Poupança
+                 *     * `cartao_credito` - Cartão de crédito
+                 *     * `carteira` - Carteira
+                 *     * `outro` - Outro
+                 */
+                tipo?: "cartao_credito" | "carteira" | "corrente" | "outro" | "poupanca";
+            };
+            header?: never;
+            path: {
+                /** @description Um string UUID que identifica este conta financeira. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedAjusteSaldoList"];
                 };
             };
         };

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { apiFalsa, pagina } from '@/test/apiFalsa';
-import { CONTAS, conta } from '@/test/fixtures';
+import { CONTAS, conta, posicao, resumo } from '@/test/fixtures';
 import { authFalsa, renderizarRotas } from '@/test/utils';
 
 import { MinhasContas } from './MinhasContas';
@@ -120,7 +120,7 @@ describe('Minhas contas', () => {
     abrir();
     await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }));
     const painel = await screen.findByRole('dialog', { name: 'Nova conta' });
-    await userEvent.type(within(painel).getByLabelText('Saldo inicial'), '-250,10');
+    await userEvent.type(within(painel).getByLabelText('Saldo de hoje'), '-250,10');
     await userEvent.click(within(painel).getByRole('button', { name: 'Adicionar conta' }));
     await waitFor(() =>
       expect(de('POST /api/v1/contas/')[0]?.corpo).toMatchObject({
@@ -139,5 +139,68 @@ describe('Minhas contas', () => {
     await waitFor(() => expect(de('PATCH /api/v1/contas/:id/')).toHaveLength(1));
     expect(de('PATCH /api/v1/contas/:id/')[0]!.corpo).toEqual({ ativa: false });
     expect(await screen.findByText('Conta desativada.')).toBeInTheDocument();
+  });
+
+  it('editar a conta não manda o saldo: ele só muda pelo "Ajustar saldo"', async () => {
+    const { de } = api();
+    abrir();
+    await userEvent.click(await screen.findByText('Itaú'));
+    const painel = await screen.findByRole('dialog', { name: 'Editar conta' });
+    expect(within(painel).getByLabelText('Saldo atual')).toHaveTextContent(/R\$\s4\.820,35/);
+    await userEvent.clear(within(painel).getByLabelText('Nome'));
+    await userEvent.type(within(painel).getByLabelText('Nome'), 'Itaú PF');
+    await userEvent.click(within(painel).getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(de('PATCH /api/v1/contas/:id/')).toHaveLength(1));
+    expect(de('PATCH /api/v1/contas/:id/')[0]!.corpo).not.toHaveProperty('saldo_centavos');
+  });
+
+  it('ajustar saldo: mostra o antes e o depois e grava no "Confirmar ajuste"', async () => {
+    const itau = conta({ id: 'conta-cc', nome: 'Itaú', saldo_centavos: 5 });
+    const { de } = apiFalsa({
+      'GET /api/v1/contas/': () => pagina([itau]),
+      'GET /api/v1/dashboard/resumo/': () =>
+        resumo({
+          posicao: posicao({
+            saldo_atual: 5,
+            comprometido: { contas_do_mes: 40000, atrasadas: 0, gastos_futuros: 0, faturas: 0 },
+          }),
+        }),
+      'POST /api/v1/contas/:id/ajustar-saldo/': ({ corpo }) => ({
+        ...itau,
+        ...(corpo as object),
+        data_ancora: '2026-11-27',
+      }),
+    });
+    abrir();
+    await userEvent.click(await screen.findByText('Itaú'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajustar saldo' }));
+    const painel = await screen.findByRole('dialog', { name: 'Ajustar saldo' });
+    const confirmar = within(painel).getByRole('button', { name: 'Confirmar ajuste' });
+    expect(confirmar).toBeDisabled();
+    await userEvent.type(within(painel).getByLabelText('Saldo no app do banco'), '1300');
+    const previa = within(painel).getByLabelText('Antes e depois');
+    expect(within(previa).getByText('Saldo de Itaú').closest('div')).toHaveTextContent(
+      /R\$\s0,05.*R\$\s1\.300,00/,
+    );
+    await waitFor(() =>
+      expect(within(previa).getByText('Disponível').closest('div')).toHaveTextContent(
+        /−\sR\$\s399,95.*R\$\s900,00/,
+      ),
+    );
+    await userEvent.click(confirmar);
+    await waitFor(() => expect(de('POST /api/v1/contas/:id/ajustar-saldo/')).toHaveLength(1));
+    expect(de('POST /api/v1/contas/:id/ajustar-saldo/')[0]!.corpo).toEqual({
+      saldo_centavos: 130000,
+    });
+    expect(await screen.findByText('Saldo de Itaú ajustado.')).toBeInTheDocument();
+  });
+
+  it('?ajustar=<id> abre o "Ajustar saldo" direto (atalho do Início)', async () => {
+    api();
+    renderizarRotas([{ path: '/ajustes/contas', element: <MinhasContas /> }], {
+      inicial: '/ajustes/contas?ajustar=conta-cc',
+      auth: authFalsa({ estado: 'autenticado' }),
+    });
+    expect(await screen.findByRole('dialog', { name: 'Ajustar saldo' })).toBeInTheDocument();
   });
 });

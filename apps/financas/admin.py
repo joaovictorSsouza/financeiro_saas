@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.utils import timezone
 
 from .models import (
+    AjusteSaldo,
     Categoria,
     ContaFinanceira,
     Ocorrencia,
@@ -52,6 +53,30 @@ class ContaFinanceiraAdmin(AdminDoUsuario):
     def saldo_de_hoje(self, obj):
         saldo = getattr(obj, "saldo_hoje", None)
         return saldos.saldo_hoje(obj, timezone.localdate()) if saldo is None else saldo
+
+
+@admin.register(AjusteSaldo)
+class AjusteSaldoAdmin(AdminDoUsuario):
+    """Histórico (somente leitura): os ajustes nascem de `saldos.ajustar_saldo`."""
+
+    list_display = ("conta", "data", "saldo_anterior_centavos", "saldo_novo_centavos", "usuario")
+    list_select_related = ("usuario", "conta")
+    readonly_fields = (
+        "id",
+        "criado_em",
+        "atualizado_em",
+        "usuario",
+        "conta",
+        "data",
+        "saldo_anterior_centavos",
+        "saldo_novo_centavos",
+        "ancora_anterior_centavos",
+        "data_ancora_anterior",
+    )
+    autocomplete_fields = ()
+
+    def has_add_permission(self, request):
+        return False
 
 
 @admin.register(Transacao)

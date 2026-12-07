@@ -64,14 +64,22 @@ def test_saldo_da_conta_e_o_de_hoje_sem_as_agendadas(cliente_autenticado, usuari
     assert conta["saldo_centavos"] == 99_000
 
 
-def test_informar_saldo_ajusta_a_ancora(cliente_autenticado, usuario, corrente, hoje):
+def test_patch_nao_muda_o_saldo(cliente_autenticado, usuario, corrente, hoje):
+    """O saldo só muda por "Ajustar saldo"; o PATCH com o saldo atual (clientes antigos
+    mandam sempre) é aceito e não mexe na âncora."""
     TransacaoFactory(usuario=usuario, conta=corrente, data=hoje, valor_centavos=1_000)
-    TransacaoFactory(usuario=usuario, conta=corrente, data=d(2026, 12, 1), valor_centavos=7_000)
-    resposta = cliente_autenticado.patch(f"{CONTAS}{corrente.pk}/", {"saldo_centavos": 50_000})
+    url = f"{CONTAS}{corrente.pk}/"
+    resposta = cliente_autenticado.patch(url, {"saldo_centavos": 50_000})
+    assert resposta.status_code == 400
+    assert "Ajustar saldo" in resposta.json()["saldo_centavos"][0]
+    resposta = cliente_autenticado.patch(url, {"saldo_centavos": 99_000, "nome": "Nova"})
     assert resposta.status_code == 200, resposta.json()
-    assert resposta.json()["saldo_centavos"] == 50_000
     corrente.refresh_from_db()
-    assert corrente.saldo_inicial_centavos == 51_000  # 50.000 + a saída de hoje
+    assert (corrente.nome, corrente.saldo_inicial_centavos, corrente.data_ancora) == (
+        "Nova",
+        100_000,
+        None,
+    )
 
 
 def test_criar_conta_com_saldo_e_dias_do_cartao(cliente_autenticado):

@@ -6,8 +6,10 @@ mesmo com a projeção dos próximos meses.
 
 Regras (T = hoje, F(M) = último dia do mês M):
 
-- Saldo em X de uma conta = âncora + efeito das transações com data <= X (`saldos.py`).
-  Só entram contas ativas que não são cartão ("caixa").
+- Saldo em X de uma conta = âncora efetiva + efeito das transações com data <= X
+  (`saldos.py`). Com `data_ancora` D, a âncora efetiva é a âncora - efeito(data < D): o
+  que é anterior a D já está na âncora. Só entram contas ativas que não são cartão
+  ("caixa").
 - Mês passado: o fim do mês é o saldo real em F(M).
 - Mês atual ou futuro (projeção, acumulando os meses do meio):
       saldo de hoje
@@ -30,6 +32,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from django.db.models import (
+    BooleanField,
     Case,
     CharField,
     DateField,
@@ -47,13 +50,16 @@ from apps.financas.datas import primeiro_dia, somar_meses, ultimo_dia, venciment
 from apps.financas.models import ContaFinanceira, Ocorrencia, Recorrencia, Transacao
 
 UM_DIA = datetime.timedelta(days=1)
+# Lançamento em conta desativada nos últimos N dias vira alerta.
+DIAS_LANCAMENTO_RECENTE = 30
 # Mês passado: saldo real; mês atual ou futuro: projetado.
 TIPOS_DE_MES = [("real", "Real"), ("projetado", "Projetado")]
 
 # Classes das transações na linha do tempo.
 NORMAL = "normal"  # entra em receitas ou em contas e gastos
 PAGAMENTO_FATURA = "pagamento_fatura"  # perna de transferência com o cartão do outro lado
-OUTRO = "outro"  # ignorada ou transferência entre contas de caixa
+OUTRO = "outro"  # ignorada (sem transferência)
+TRANSFERENCIA_INTERNA = "transferencia_interna"  # perna de transferência entre contas de caixa
 
 
 @dataclass
@@ -66,6 +72,7 @@ class Conta:
     saldo_banco: int
     dia_fechamento: int | None
     dia_vencimento: int | None
+    data_ancora: datetime.date | None = None
     ancora: int = 0
     # (dia, tipo, classe, valor), dia ordenado
     linhas: list = field(default_factory=list)
@@ -87,6 +94,34 @@ class Fatura:
     valor_centavos: int
     fechada: bool
     dias_configurados: bool
+
+
+def classe_da_transacao(usuario):
+    """NORMAL, PAGAMENTO_FATURA, TRANSFERENCIA_INTERNA ou OUTRO (ignorada), numa expressão."""
+    par_no_cartao = Transacao.objects.filter(
+        usuario=usuario,
+        transferencia=OuterRef("transferencia"),
+        conta__tipo=ContaFinanceira.Tipo.CARTAO_CREDITO,
+    ).exclude(pk=OuterRef("pk"))
+    return Case(
+        When(
+            Q(transferencia__isnull=False) & Exists(par_no_cartao),
+            then=Value(PAGAMENTO_FATURA),
+        ),
+        When(transferencia__isnull=False, then=Value(TRANSFERENCIA_INTERNA)),
+        When(ignorada=True, then=Value(OUTRO)),
+        default=Value(NORMAL),
+        output_field=CharField(),
+    )
+
+
+def grupo_da_agendada(classe: str, tipo: str) -> str:
+    """Em que parte da posição uma transação agendada de conta de caixa entra."""
+    if classe == TRANSFERENCIA_INTERNA:
+        return "outros"  # as duas pernas estão no caixa: se anulam
+    if tipo == Transacao.Tipo.ENTRADA:
+        return "a_receber"
+    return "faturas" if classe == PAGAMENTO_FATURA else "gastos_futuros"
 
 
 def _efeito(tipo: str, valor: int) -> int:
@@ -127,9 +162,14 @@ class Planejamento:
     # --- carga (3 queries) -------------------------------------------------------------
 
     def _carregar_contas(self) -> dict:
+        """Carrega também as desativadas, que ficam fora de tudo, só para avisar quando houver
+        lançamento recente nelas (nada some em silêncio)."""
         contas = {}
-        for c in ContaFinanceira.objects.filter(usuario=self.usuario, ativa=True).values(
+        self.inativas = {}
+        self.inativas_com_lancamento_recente = {}  # {conta: data do mais recente}
+        for c in ContaFinanceira.objects.filter(usuario=self.usuario).values(
             "pk",
+            "ativa",
             "nome",
             "tipo",
             "pluggy_account_id",
@@ -137,7 +177,11 @@ class Planejamento:
             "saldo_centavos",
             "dia_fechamento",
             "dia_vencimento",
+            "data_ancora",
         ):
+            if not c["ativa"]:
+                self.inativas[c["pk"]] = c["nome"]
+                continue
             contas[c["pk"]] = Conta(
                 id=c["pk"],
                 nome=c["nome"],
@@ -147,46 +191,54 @@ class Planejamento:
                 saldo_banco=c["saldo_centavos"],
                 dia_fechamento=c["dia_fechamento"],
                 dia_vencimento=c["dia_vencimento"],
+                data_ancora=c["data_ancora"],
             )
         return contas
 
     def _carregar_linhas(self) -> None:
-        par_no_cartao = Transacao.objects.filter(
-            usuario=self.usuario,
-            transferencia=OuterRef("transferencia"),
-            conta__tipo=ContaFinanceira.Tipo.CARTAO_CREDITO,
-        ).exclude(pk=OuterRef("pk"))
         antes = self.inicio - UM_DIA
         linhas = (
             Transacao.objects.filter(
                 usuario=self.usuario,
                 transacao_pai__isnull=True,
-                conta__ativa=True,
                 data__lte=self.fim,
             )
             .annotate(
                 dia=Case(When(data__lt=self.inicio, then=Value(antes)), default=F("data")),
-                classe=Case(
+                classe=classe_da_transacao(self.usuario),
+                # Anterior à âncora datada: já está nela (só tira da âncora efetiva).
+                antes_da_ancora=Case(
                     When(
-                        Q(transferencia__isnull=False) & Exists(par_no_cartao),
-                        then=Value(PAGAMENTO_FATURA),
+                        conta__data_ancora__isnull=False,
+                        data__lt=F("conta__data_ancora"),
+                        then=Value(True),
                     ),
-                    When(Q(transferencia__isnull=False) | Q(ignorada=True), then=Value(OUTRO)),
-                    default=Value(NORMAL),
-                    output_field=CharField(),
+                    default=Value(False),
+                    output_field=BooleanField(),
                 ),
             )
-            .values("conta", "dia", "tipo", "classe")
+            .values("conta", "dia", "tipo", "classe", "antes_da_ancora")
             .annotate(total=Sum("valor_centavos"))
             .order_by("dia")
         )
+        absorvido = defaultdict(int)  # efeito das transações anteriores à âncora datada
+        recente = self.hoje - datetime.timedelta(days=DIAS_LANCAMENTO_RECENTE)
         for linha in linhas:
+            if linha["conta"] in self.inativas:
+                if recente <= linha["dia"] <= self.hoje:
+                    anterior = self.inativas_com_lancamento_recente.get(linha["conta"])
+                    self.inativas_com_lancamento_recente[linha["conta"]] = max(
+                        linha["dia"], anterior or linha["dia"]
+                    )
+                continue
             conta = self.contas.get(linha["conta"])
             if conta:
                 conta.linhas.append((linha["dia"], linha["tipo"], linha["classe"], linha["total"]))
+                if linha["antes_da_ancora"]:
+                    absorvido[conta.id] += _efeito(linha["tipo"], linha["total"])
         for conta in self.contas.values():
             if conta.manual:
-                conta.ancora = conta.saldo_inicial
+                conta.ancora = conta.saldo_inicial - absorvido[conta.id]
             else:
                 # Pluggy: o banco informa o saldo de hoje; a âncora sai dele.
                 ate_hoje = sum(_efeito(t, v) for d, t, _, v in conta.linhas if d <= self.hoje)
@@ -357,6 +409,95 @@ class Planejamento:
             "a_pagar": a_pagar if projetado else 0,
             "a_receber": a_receber if projetado else 0,
         }
+
+    def inicio_estimado(self, mes: datetime.date) -> datetime.date | None:
+        """A data do ajuste de saldo mais recente que é posterior ao início do mês, se houver:
+        o saldo do início foi reconstruído para trás a partir dos lançamentos e só está certo
+        se tudo entre o início do mês e o ajuste foi lançado."""
+        datas = [
+            c.data_ancora
+            for c in self.caixa
+            if c.manual and c.data_ancora and c.data_ancora > primeiro_dia(mes)
+        ]
+        return max(datas) if datas else None
+
+    def tipo_da_posicao(self, mes: datetime.date) -> str:
+        if mes < self.mes_atual:
+            return "passado"
+        return "atual" if mes == self.mes_atual else "futuro"
+
+    def posicao(self, mes: datetime.date) -> dict:
+        """Quanto posso gastar de verdade (definições no CLAUDE.md, "Disponível").
+
+        Mês atual:
+            disponível = saldo atual - comprometido
+            fim do mês projetado = disponível + a receber + outros
+        Mês futuro (encadeado): a base é o fim projetado do mês anterior, e não há
+        "disponível". Mês passado: só o realizado (sem comprometido nem a receber).
+
+        Comprometido: contas fixas pendentes do mês, atrasadas de meses anteriores (só no mês
+        atual), gastos agendados no mês e faturas que vencem no mês (com os pagamentos de
+        fatura agendados). A receber: receitas previstas (com as atrasadas, no mês atual) e
+        entradas agendadas. Outros: transferências agendadas entre contas de caixa (somam 0
+        quando as duas contas estão ativas). Fecha sempre com `saldo_fim` (há teste)."""
+        mes = primeiro_dia(mes)
+        fim = ultimo_dia(mes)
+        comprometido = {"contas_do_mes": 0, "atrasadas": 0, "gastos_futuros": 0, "faturas": 0}
+        resultado = {
+            "mes": mes,
+            "tipo": self.tipo_da_posicao(mes),
+            "saldo_atual": self.saldo_hoje,
+            "saldo_inicio": self.saldo_fim(somar_meses(mes, -1)),
+            "inicio_estimado_ate": self.inicio_estimado(mes),
+            "comprometido": comprometido,
+            "comprometido_total": 0,
+            "a_receber": 0,
+            "outros": 0,
+            "disponivel": None,
+            "fim_do_mes_projetado": self.saldo_fim(mes),
+        }
+        if mes < self.mes_atual:
+            return resultado
+
+        atual = mes == self.mes_atual
+        desde = self.hoje if atual else mes - UM_DIA  # transações com desde < data <= fim
+        a_receber = 0
+        for conta in self.caixa:
+            for d, t, classe, v in conta.linhas:
+                if not desde < d <= fim:
+                    continue
+                grupo = grupo_da_agendada(classe, t)
+                if grupo == "outros":
+                    continue  # entra no resíduo abaixo
+                if grupo == "a_receber":
+                    a_receber += v
+                else:
+                    comprometido[grupo] += v
+        for o in self.ocorrencias:
+            if o["mes_referencia"] == mes:
+                atrasada = False
+            elif atual and o["mes_referencia"] < mes:
+                atrasada = True
+            else:
+                continue
+            if o["tipo"] == Recorrencia.Tipo.RECEITA:
+                a_receber += o["valor_centavos"]
+            else:
+                comprometido["atrasadas" if atrasada else "contas_do_mes"] += o["valor_centavos"]
+        comprometido["faturas"] += sum(
+            f.valor_centavos for f in self.faturas_entre(max(mes, self.hoje), fim)
+        )
+        total = sum(comprometido.values())
+        base = self.saldo_hoje if atual else resultado["saldo_inicio"]
+        resultado.update(
+            comprometido_total=total,
+            a_receber=a_receber,
+            # As transferências agendadas entre contas de caixa (0 com as duas contas ativas).
+            # Calculado como resíduo, para a soma fechar sempre.
+            outros=resultado["fim_do_mes_projetado"] - (base - total + a_receber),
+            disponivel=self.saldo_hoje - total if atual else None,
+        )
+        return resultado
 
     def proximos_meses(self, mes: datetime.date, quantidade: int = 3) -> list[dict]:
         resultado = []

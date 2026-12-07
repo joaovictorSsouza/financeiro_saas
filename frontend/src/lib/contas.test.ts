@@ -16,6 +16,7 @@ function conta(parcial: Partial<Conta>): Conta {
     nome: 'Conta',
     tipo: 'corrente',
     saldo_centavos: 0,
+    data_ancora: null,
     limite_centavos: null,
     ativa: true,
     manual: true,
