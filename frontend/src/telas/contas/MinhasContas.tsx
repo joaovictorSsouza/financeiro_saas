@@ -1,5 +1,6 @@
 import { Plus, Wallet } from 'lucide-react';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 
 import { useContas, type Conta } from '@/api/consultas';
 import { useAvisar } from '@/estado/contextoAvisos';
@@ -11,6 +12,7 @@ import { EstadoConsulta, Vazio } from '@/ui/Estados';
 import { Lista } from '@/ui/Lista';
 import { Sheet } from '@/ui/Sheet';
 
+import { AjustarSaldo } from './AjustarSaldo';
 import { FormConta, type AcaoConta } from './FormConta';
 import { ItemConta } from './ItemConta';
 import { PagarFatura } from './PagarFatura';
@@ -23,14 +25,34 @@ const MENSAGENS: Record<AcaoConta, string> = {
 };
 
 type Edicao =
-  { modo: 'nova' } | { modo: 'editar'; conta: Conta } | { modo: 'pagar'; conta: Conta } | null;
+  | { modo: 'nova' }
+  | { modo: 'editar'; conta: Conta }
+  | { modo: 'pagar'; conta: Conta }
+  | { modo: 'ajustar'; conta: Conta }
+  | null;
 
-const TITULOS = { nova: 'Nova conta', editar: 'Editar conta', pagar: 'Pagar fatura' };
+const TITULOS = {
+  nova: 'Nova conta',
+  editar: 'Editar conta',
+  pagar: 'Pagar fatura',
+  ajustar: 'Ajustar saldo',
+};
 
 export function MinhasContas() {
   const consulta = useContas();
   const avisar = useAvisar();
-  const [edicao, setEdicao] = useState<Edicao>(null);
+  const [parametros, setParametros] = useSearchParams();
+  const [edicao, setEdicaoLocal] = useState<Edicao>(null);
+  // Atalhos do Início: ?ajustar=<id> abre o "Ajustar saldo"; ?editar=<id>, a conta.
+  const idAjustar = parametros.get('ajustar');
+  const idEditar = parametros.get('editar');
+  const contaDoLink = consulta.data?.find((c) => c.id === (idAjustar ?? idEditar));
+  const edicaoAtual: Edicao =
+    edicao ?? (contaDoLink ? { modo: idAjustar ? 'ajustar' : 'editar', conta: contaDoLink } : null);
+  const setEdicao = (nova: Edicao) => {
+    if (idAjustar || idEditar) setParametros({}, { replace: true });
+    setEdicaoLocal(nova);
+  };
 
   return (
     <>
@@ -103,29 +125,41 @@ export function MinhasContas() {
       </EstadoConsulta>
 
       <Sheet
-        aberto={edicao !== null}
+        aberto={edicaoAtual !== null}
         aoFechar={() => setEdicao(null)}
-        titulo={edicao ? TITULOS[edicao.modo] : ''}
+        titulo={edicaoAtual ? TITULOS[edicaoAtual.modo] : ''}
       >
-        {edicao?.modo === 'pagar' && (
+        {edicaoAtual?.modo === 'pagar' && (
           <PagarFatura
-            key={`pagar-${edicao.conta.id}`}
-            cartao={edicao.conta}
+            key={`pagar-${edicaoAtual.conta.id}`}
+            cartao={edicaoAtual.conta}
             contas={consulta.data ?? []}
             aoConcluir={() => setEdicao(null)}
           />
         )}
-        {edicao && edicao.modo !== 'pagar' && (
+        {edicaoAtual?.modo === 'ajustar' && (
+          <AjustarSaldo
+            key={`ajustar-${edicaoAtual.conta.id}`}
+            conta={edicaoAtual.conta}
+            aoConcluir={() => setEdicao(null)}
+          />
+        )}
+        {(edicaoAtual?.modo === 'nova' || edicaoAtual?.modo === 'editar') && (
           <FormConta
-            key={edicao.modo === 'editar' ? edicao.conta.id : 'nova'}
-            conta={edicao.modo === 'editar' ? edicao.conta : undefined}
+            key={edicaoAtual.modo === 'editar' ? edicaoAtual.conta.id : 'nova'}
+            conta={edicaoAtual.modo === 'editar' ? edicaoAtual.conta : undefined}
             aoConcluir={(_conta, acao) => {
               avisar({ mensagem: MENSAGENS[acao] });
               setEdicao(null);
             }}
             aoPagarFatura={
-              edicao.modo === 'editar'
-                ? () => setEdicao({ modo: 'pagar', conta: edicao.conta })
+              edicaoAtual.modo === 'editar'
+                ? () => setEdicao({ modo: 'pagar', conta: edicaoAtual.conta })
+                : undefined
+            }
+            aoAjustarSaldo={
+              edicaoAtual.modo === 'editar'
+                ? () => setEdicao({ modo: 'ajustar', conta: edicaoAtual.conta })
                 : undefined
             }
           />

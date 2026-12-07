@@ -20,6 +20,7 @@ export type Resumo = Esquemas['Resumo'];
 export type EvolucaoMes = Esquemas['EvolucaoMes'];
 export type FimDoMes = Esquemas['FimDoMes'];
 export type DetalhamentoFimDoMes = Esquemas['DetalhamentoFimDoMes'];
+export type Posicao = Esquemas['Posicao'];
 export type Fatura = Esquemas['Fatura'];
 export type Regra = Esquemas['RegraCategoria'];
 export type OrcamentoDoMes = Esquemas['OrcamentoResumo'];

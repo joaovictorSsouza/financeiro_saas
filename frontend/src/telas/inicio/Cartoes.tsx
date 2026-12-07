@@ -1,14 +1,18 @@
 import { TriangleAlert } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import type { Esquemas } from '@/api/cliente';
 import type { EvolucaoMes, Resumo } from '@/api/consultas';
+import { useEditarConta } from '@/api/mutacoes';
+import { useAvisar } from '@/estado/contextoAvisos';
 import { COR_SEM_CATEGORIA, type MapaCategorias } from '@/lib/categorias';
 import { alertasVisiveis, textoComparacao } from '@/lib/dashboard';
 import { diaMes, diasEntre, hojeISO, lerData, prazoVencimento } from '@/lib/datas';
 import { formatarCentavos, somarCentavos } from '@/lib/dinheiro';
 import { agruparMenores, percentualInteiro } from '@/lib/graficos';
 import { mesDaData, nomeDoMes, partesDoMes, rotuloMesCurto, somarMeses, type Mes } from '@/lib/mes';
+import { Botao } from '@/ui/Botao';
 import { Cartao } from '@/ui/Cartao';
 import { cx } from '@/ui/classes';
 import { BarrasMensais, Rosca, type FatiaRosca } from '@/ui/Graficos';
@@ -31,6 +35,16 @@ export function CartaoAlertas({ alertas }: { alertas: Esquemas['Alerta'][] }) {
         );
         const classes =
           'flex gap-2.5 rounded-item border border-alerta/30 bg-alerta/10 p-3.5 text-left text-[13px]';
+        if (alerta.tipo === 'lancamento_em_conta_inativa' && alerta.conta) {
+          return (
+            <AlertaContaInativa
+              key={i}
+              conta={alerta.conta}
+              classes={classes}
+              conteudo={conteudo}
+            />
+          );
+        }
         return alerta.transacao ? (
           <Link key={i} to={`/transacoes?editar=${alerta.transacao}`} className={classes}>
             {conteudo}
@@ -42,6 +56,37 @@ export function CartaoAlertas({ alertas }: { alertas: Esquemas['Alerta'][] }) {
         );
       })}
     </section>
+  );
+}
+
+/** Lançamento recente numa conta desativada (fora do saldo): atalho para reativar. */
+function AlertaContaInativa({
+  conta,
+  classes,
+  conteudo,
+}: {
+  conta: string;
+  classes: string;
+  conteudo: ReactNode;
+}) {
+  const editar = useEditarConta();
+  const avisar = useAvisar();
+  return (
+    <div className={cx(classes, 'items-center')}>
+      {conteudo}
+      <Botao
+        variante="secundario"
+        carregando={editar.isPending}
+        onClick={() =>
+          editar.mutate(
+            { id: conta, ativa: true },
+            { onSuccess: () => avisar({ mensagem: 'Conta reativada.' }) },
+          )
+        }
+      >
+        Reativar
+      </Botao>
+    </div>
   );
 }
 

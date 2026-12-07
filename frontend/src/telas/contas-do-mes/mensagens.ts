@@ -6,3 +6,6 @@ export const MENSAGENS_RECORRENCIA: Record<AcaoRecorrencia, string> = {
   desativada: 'Desativada. As previsões futuras foram removidas.',
   reativada: 'Reativada.',
 };
+
+/** "Só marcar" (sem lançar) não mexe no saldo: o disponível sobe (exceção no CLAUDE.md). */
+export const AVISO_SO_MARCAR = 'Marcar como paga sem lançar o pagamento não muda o seu saldo.';

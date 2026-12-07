@@ -37,7 +37,7 @@ describe('primeiro acesso', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Carteira' }));
     const painel = await screen.findByRole('dialog', { name: 'Nova conta' });
     expect(within(painel).getByLabelText('Tipo')).toHaveValue('carteira');
-    await userEvent.type(within(painel).getByLabelText('Saldo inicial'), '120');
+    await userEvent.type(within(painel).getByLabelText('Saldo de hoje'), '120');
     await userEvent.click(within(painel).getByRole('button', { name: 'Adicionar conta' }));
     await waitFor(() =>
       expect(de('POST /api/v1/contas/')[0]?.corpo).toMatchObject({
